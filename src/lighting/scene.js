@@ -8,7 +8,7 @@ export const bakeFormat = 7
 // its whole interior, including the window recess, at full path weight.
 const b = L.rooms.B
 export const doorReceivers = new Map([
-  [b.door.id, [b.x0, b.y, b.z0, b.x1+.24, b.y+b.h, b.z1]]
+  [b.door.id, [b.x0, b.y, b.z0, b.x1+.24+b.window.extraDepth, b.y+b.h, b.z1]]
 ])
 
 // B looks onto night. Keep the pane and the six other daylight openings.

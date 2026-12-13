@@ -20,6 +20,9 @@ for (const id of 'ABCDEF') {
   room.id=id
   room.pier=rect(east?14.04:0,east?14.64:.60,north?0:5.19,north?.23:5.42,y)
   room.window={...bay(east?14.64:0,north?.23:4.06,north?1.36:5.19,y,east?'east':'west'),sill:y+1.01}
+  // B has a deep reveal. The roll core and its reflected image put the
+  // pane 36 cm behind the room face. The book and key share a 98 cm sill.
+  if(id==='B')Object.assign(room.window,{sill:y+.980,extraDepth:.138})
   room.door=leaf(id,east?9.72:4.92,north?2.125:3.275,y,'z',.87,north?1:-1,east?1:-1,'bedroom')
   // The painted return behind D's bedside cabinet projects beyond the
   // timber frame at 2:48 and 2:51. The finish depth is estimated. Retain
