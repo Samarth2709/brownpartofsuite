@@ -12,14 +12,35 @@ Click **Explore**, then press **E** to open the door. Look toward the opening to
 | --- | --- |
 | W A S D | Walk forward, left, back or right. Hold left Shift to walk slowly. |
 | Mouse or arrow keys | Look around. Drag if the browser declines mouse capture. |
-| E | Open or close a nearby door. The shower curtain draws back automatically as you approach. |
+| E | Use a door, pick up a lounge controller, or pet Poppy. Look toward the object until a prompt appears. |
+| F | While exploring, pick up Poppy or set her down on a clear patch of floor. |
 | Esc | Pause and release the pointer. Use **Resume** or Enter to walk again. |
 | R | Return to the entrance and reset the doors. |
-| L | Hide or restore both people and both cats. |
+| L | Hide or restore the reader and Poppy. |
 | B | Toggle diffuse bounce while keeping direct and reflected light. |
 | **Views** | Choose a time in the reference walk while paused. |
 
 A view restores the estimated phone position, roll, doors and lighting state. To walk from a shot taken over furniture, the camera settles at eye level on nearby free floor space. Use a 16∶9 window to compare landscape shots and a portrait window for the opening plaque.
+
+## Play in the lounge
+
+Click **Suite TV** on the opening or pause menu. You can also walk to the lounge, face the TV or a controller on the table or sofa, and press **E**. Your hands pick up the controller and the view settles onto the sofa. **M** toggles sound.
+
+Choose **Put down** or press **E**, **Esc** or **F** to walk away. The TV stays on the same input throughout the suite. Sound fades with distance. Pick the controller back up to take over without restarting. To switch the TV off, choose **TV off** or press **0** while holding the controller. Resetting the suite also turns it off.
+
+| Input | What you can do |
+| --- | --- |
+| **1 · Drive** | Explore the coastal city in **Sunbreak Drive**, an original game. Follow the turquoise route through 13 gates for a timed lap, or drive anywhere. Use **WASD** or arrows to steer, accelerate, brake and reverse. **Space** drifts, **Shift** boosts, **C** changes cameras and **R** restarts the drive. |
+| **2 · GTA TV** | Watch five official GTA V and GTA Online trailers streamed from Steam. Use **← / →** to change clips and **Space** to pause or play. The playlist keeps going while you walk around. If you pause a clip, it stays paused. |
+| **3 · Live input** | To play your own copy of GTA on the TV, start the game or a remote-play client separately and select its window in the browser picker. Keep your controller paired to the game. The suite displays video locally and leaves input and sound with the game. Sharing continues when you put the controller down. Switch inputs, turn off the TV or stop sharing in the browser to disconnect. |
+
+With a standard browser gamepad, use the left stick to steer in Drive and the triggers for gas and brake. The bottom face button drifts, the left boosts, and the top changes cameras. Touch controls appear on touchscreens. Only GTA TV fetches external media. It needs an internet connection. Live input needs a desktop browser with window sharing and your permission. If upgrading a running production server, restart it after rebuilding so its media policy allows the trailer streams.
+
+## Carry Poppy
+
+Choose [Meet Poppy](http://127.0.0.1:4206/?view=poppy) in **Views**, then click **Explore** or **Resume**. Look at her up close and press **F** or tap **Pick up Poppy**. You can still walk around, look at the TV, pet her with **E** and use doors. Set her down before picking up a controller.
+
+Press **F** again or tap **Set Poppy down**. If you’re on the stairs or there’s no clear space, move to an open patch of floor and try again. She’ll sniff around, then rest there or rejoin her usual route if it’s close and clear.
 
 ## Compare with the walkthrough
 
@@ -57,6 +78,8 @@ The optional image checks use installed Google Chrome, FFmpeg and the packages i
 
 ```sh
 python scripts/controls.py input-check
+python scripts/check_carry.py
+python scripts/check_tv.py --online
 python scripts/walk.py timing --width 1920
 python scripts/walk.py tour --width 1920 --record 18
 python scripts/references.py --reserved
@@ -67,6 +90,8 @@ python scripts/check-gallery.py
 ```
 
 Walk data and recordings go into `private/qa/`. Reference preparation requires the extracted local archive. The gallery command replaces the private comparison viewer with the named capture.
+
+The TV check uses a generated video stream for Live input so it never captures your desktop. Omit `--online` to skip the remote playlist check.
 
 ## Model notes
 

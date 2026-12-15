@@ -24,7 +24,10 @@ const server=createServer((req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff')
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('Cross-Origin-Resource-Policy','same-origin')
-    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; frame-ancestors 'none'; connect-src 'self'")
+    // GTA TV uses Steam's public trailer playlists, with a local MediaSource
+    // in Chrome or native HLS in Safari. All scripts still come from dist.
+    const trailers='https://video.akamai.steamstatic.com/store_trailers/271590/'
+    res.setHeader('Content-Security-Policy',`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; frame-ancestors 'none'; connect-src 'self' ${trailers}; media-src 'self' blob: ${trailers}`)
     const etag='"'+info.size+'-'+Math.round(info.mtimeMs)+'"'
     res.setHeader('ETag',etag)
     if(req.headers['if-none-match']===etag)return stop(304)

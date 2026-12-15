@@ -34,6 +34,8 @@ import {reeds} from '../src/bathroom/reeds.js'
 import {blueCleaner} from '../src/bathroom/blueCleaner.js'
 import {corner} from '../src/bathroom/corner.js'
 import {access} from '../src/bathroom/access.js'
+import {block,collect,floor,group} from '../src/kit.js'
+import {catLanding} from '../src/life/placement.js'
 
 import {buildVanity} from '../src/bathroom/vanity.js'
 import {pail} from '../src/bathroom/pail.js'
@@ -189,4 +191,34 @@ test('Sill mat, pail and scraps rest on the floor clear of the vanity',()=>{
     assert.ok(box.min.z>-.30&&box.max.z<1.46)
     assert.ok(box.min.x>7.06&&box.max.x<8.62)
   }
+})
+
+test('Meet Poppy leaves clear floor beside the scratcher and within reach',()=>{
+  const room=new Group()
+  floor(room,3,2.71,6,5.42,0)
+  buildLounge(room,commonFit)
+  const [x,z]=commonFit.scratch
+  const walker={x:5.19,y:0,z:2.5,yaw:Math.atan2(5.19-x,2.5-z)}
+  const {point,turn}=catLanding(collect(room),walker)
+  const toward=new Vector3(walker.x,0,walker.z).sub(point)
+  assert.ok(toward.length()<.7)
+  assert.ok(toward.normalize().dot(new Vector3(Math.sin(turn),0,Math.cos(turn)))>.999)
+  assert.equal(point.y,0)
+  assert.ok(Math.hypot(point.x-x,point.z-z)>.31)
+})
+
+test('Poppy lands on the current story, never through doors, over a ledge or on a stair ramp',()=>{
+  const room=new Group(),walker={x:0,y:1.4,z:0,yaw:0}
+  floor(room,0,0,5,5,-1.4)
+  floor(room,0,0,5,5,1.4)
+  assert.deepEqual(catLanding(collect(room),walker).point.toArray(),[0,1.4,-.55])
+  const door=group(room,'Door',0,1.4,-.24,.1)
+  block(door,0,1,0,2,2,.04)
+  assert.equal(catLanding(collect(room),walker),null)
+  const edge=new Group()
+  floor(edge,0,0,5,.8,1.4)
+  assert.equal(catLanding(collect(edge),walker),null)
+  const stairs=new Group()
+  floor(stairs,0,-.55,1,1.5,.7,2.1)
+  assert.equal(catLanding(collect(stairs),walker),null)
 })

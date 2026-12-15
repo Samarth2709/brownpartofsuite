@@ -14,6 +14,7 @@
     "test:residents": "node scripts/occupants/reader.mjs 160 && node scripts/occupants/stride.mjs && node scripts/occupants/clearance.mjs 30"
   },
   "dependencies": {
+    "hls.js": "^1.7.5",
     "three": "^0.187.0"
   },
   "devDependencies": {

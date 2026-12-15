@@ -119,12 +119,13 @@ export function scratcher(gait,step,disc,route,tangent) {
     gait.place(pose.point,pose.turn)
     return pose
   }
-  function play(dt,eye){
+  function play(dt,eye,wait=false){
     if(clock===null)return null
     // If the visitor stands in the landing spot, wait on the insert.
     // Do not arrest the cat in the middle of a step.
     const occupied=eye.y>.4&&eye.y<2.4&&eye.z<origin.z&&eye.z>route.z-.18&&Math.abs(eye.x-origin.x)<.28
-    if(!(clock>=1.3&&clock<1.5&&occupied))clock+=dt
+    if(!(clock>=1.3&&clock<1.5&&(occupied||wait)))clock+=dt
+    pose.knead=0
     if(clock<0)return enter(approach+clock)
     const t=clock-rise
     if(t>end+.15){clock=null;gait.reset();return null}
@@ -139,7 +140,21 @@ export function scratcher(gait,step,disc,route,tangent) {
     // Settle the hindquarters and take the weight on the forelegs before
     // stepping down. The toe targets remain stationary through this shift.
     pose.load=ease(-.36,.221,t)*ease(.97,.317,t)
-    for(let j=0;j<paths.length;j++)lift(gait.tracks[j],paths[j],t)
+    for(let j=0;j<paths.length;j++){
+      const pad=gait.tracks[j]
+      lift(pad,paths[j],t)
+      // Work the cardboard with alternate forepaws while crouched. Keep
+      // three paws planted and finish before the visitor can hold up exit.
+      if(!pad.front||clock<.04||clock>=1.24)continue
+      const u=((clock-.04)/.3+(pad.sign<0?1:0))%2
+      if(u>=1)continue
+      const flex=sin(PI*u)**2
+      pad.height=.023*flex
+      pad.heel=.34*flex
+      pad.air=u
+      pad.support=0
+      pose.knead=pad.sign*flex
+    }
     gait.place(pose.point,pose.turn)
     return pose
   }

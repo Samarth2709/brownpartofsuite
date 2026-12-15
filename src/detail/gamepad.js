@@ -177,6 +177,9 @@ function mould() {
 let parts
 export function pad(p,x,y,z,yaw) {
   const g=group(p,'Game controller',x,y,z,yaw)
+  // A controller can leave the cushion or table. Keep its meshes out of
+  // the static batches so each pad can be picked up independently.
+  g.userData.noBake=true
   parts??=mould()
   for(const [material,geometry] of parts) mesh(g,material,geometry)
   return g

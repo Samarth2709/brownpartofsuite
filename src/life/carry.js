@@ -8,7 +8,7 @@ const arc=a=>atan2(sin(a),cos(a))
 export function makeCarry({root,torso,b,gait,core,paws,step,floor}){
   const start=V(),target=V(),follow=V()
   const pose={point:V(),turn:0,phase:0,motion:0,crouch:0,load:0,attention:0,held:false}
-  let active=false,age,startYaw,yaw,followYaw
+  let active=false,age,startYaw,yaw,followYaw,weight=0,startWeight=0,rising=0
   const joints=Object.values(b).map(bone=>({
     bone,p:V(),q:bone.quaternion.clone(),s:V()
   }))
@@ -17,7 +17,10 @@ export function makeCarry({root,torso,b,gait,core,paws,step,floor}){
   // Catch the current step, including a paw in flight or a crouch on the
   // scratcher. Reversing a lift or a set-down starts from this exact pose.
   function begin(held){
-    active=true;pose.held=held;age=0
+    active=true;pose.held=held;age=rising=0
+    startWeight=weight
+    pose.crouch=pose.sniff=0
+    pose.settled=false
     start.copy(root.position)
     startYaw=root.rotation.y
     for(const {bone,p,q,s} of joints){
@@ -47,18 +50,19 @@ export function makeCarry({root,torso,b,gait,core,paws,step,floor}){
     target.copy(point);yaw=startYaw+arc(turn-startYaw)
     // Plan a relaxed stagger at the destination. Only the common-room
     // sampler knows the rug and scratcher. Other stories use the given Y.
-    gait.reset();gait.move(0,target,yaw)
     const heading=V(sin(yaw),0,cos(yaw)),surface=floor(target.x,target.z)
     const common=abs(target.y)<.001||abs(surface-target.y)<.001
-    pose.surface=common?surface:target.y
+    pose.surface=target.y=common?surface:target.y
+    gait.reset();gait.move(0,target,yaw)
     gait.tracks.forEach((pad,j)=>{
       pad.contact=common?step(j,target,heading,pad):target.y
     })
     return true
   }
-  function move(dt){
+  function move(dt,canWalk=false){
     if(!active)return null
     age+=dt
+    weight=mix(startWeight,pose.held?1:0,ease(.045,.65,age))
     // Rise clear of the surface before reaching inwards. On the way down
     // finish the horizontal motion first and take weight with bent knees.
     if(pose.held){
@@ -78,6 +82,18 @@ export function makeCarry({root,torso,b,gait,core,paws,step,floor}){
       pose.point.y=mix(start.y+clearance*ease(0,.23,age),target.y,ease(.04,.72,age))
       pose.turn=mix(startYaw,yaw,reach)
       pose.load=.49*ease(.58,.77,age)*ease(1.06,.77,age)
+      pose.settled=age>=.72
+      // Sniff the new spot before deciding to move on. If the landing is
+      // away from the regular route, settle into a breathing crouch there.
+      const t=age%9
+      pose.sniff=.61*ease(1.1,1.75,t)*ease(2.64,1.99,t)
+      pose.crouch=ease(3.1,4.7,age)*(.69+.05*sin(age*2.1))
+      if(rising||age>2.7&&canWalk){
+        rising+=dt
+        const rest=ease(.46,0,rising)
+        pose.sniff*=rest;pose.crouch*=rest
+        if(!rest){active=false;return null}
+      }
     }
     return pose
   }
@@ -126,6 +142,10 @@ export function makeCarry({root,torso,b,gait,core,paws,step,floor}){
   function reset(){
     if(active)for(const {bone} of joints)bone.rotation.set(0,0,0)
     active=pose.held=false
+    weight=0
   }
-  return {pickup,hold,place,move,suspend,blend,reset}
+  return {pickup,hold,place,move,suspend,blend,reset,
+    get held(){return pose.held},
+    get weight(){return weight}
+  }
 }

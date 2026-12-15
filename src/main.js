@@ -4,11 +4,14 @@ import * as T from 'three'
 import {cameraPass} from './camera.js'
 import {visibility,wallCuts} from './visibility.js'
 import {populate} from './life/index.js'
+import {cradle} from './life/cradle.js'
+import {catLanding} from './life/placement.js'
 import {setSlides} from './common/index.js'
 import {buildWorld} from './world.js'
 import {Walker,ground,human,hit,seekDoors} from './navigation.js'
 import {setupLighting} from './lighting/index.js'
 import {installReflections} from './mirrors.js'
+import {suiteTV} from './play/tv.js'
 import poses from './poses.json'
 import posesB from './posesB.json'
 
@@ -69,6 +72,7 @@ async function start(){
   const world=buildWorld({shell}),scene=world.scene
   const cuts=wallCuts(scene)
   const life=shell?null:await populate(world)
+  const arms=life&&cradle(life,world)
   const walker=new Walker(world)
   walker.camera(cam)
   if(!scene.background)scene.background=new T.Color(0xb0c8de)
@@ -92,17 +96,39 @@ async function start(){
   if(life){life.visible=query.get('life')!=='0';life.update(0,cam.position)}
   const keys=new Set()
   const touch={s:0,f:0},fingers=new Map()
-  let subject=null,free=false
+  let subject=null,free=false,crouch=0,guide=null,blockedUntil=0
+  const tv=shell?null:suiteTV({world,renderer,cam,keys,reduced,onLeave:leaveTV})
+  addEventListener('pagehide',e=>{if(e.persisted)tv?.reset();else tv?.dispose()})
   function render(dt){
     cam.updateMatrixWorld()
+    arms?.update(cam)
+    if(!state.walking&&state.ready){
+      $('lounge').disabled=!tv||life.cat.held
+      $('residents').disabled=!life||life.cat.held
+    }
     world.daylight?.update(cam.position.x,dt)
     lighting.update()
     drawing.update(cam,disableCull)
     if(!disableReflect)drawInfo.reflectPasses=reflect(renderer,scene,cam,drawing,disableCull)
     film.render(scene,cam,drawInfo,dt)
+    tv?.overlay(dt??0)
     state.frame++
   }
   function pose(which,draw=true){
+    tv?.putDown();crouch=0;guide=null
+    if(which==='poppy'&&life){
+      lens(false)
+      cam.position.set(5.19,.46,2.5)
+      life.reset()
+      setResidents(true)
+      cam.lookAt(life.cat.root.position.clone().add(new T.Vector3(0,.2,0)))
+      cam.rotation.reorder('YXZ')
+      state.selected='poppy'
+      $('shots').value='poppy';$('picklabel').textContent='Poppy'
+      free=true;dirty=3
+      if(draw)render()
+      return
+    }
     const key=String(which)
     const q=typeof which==='object'?which:key.startsWith('B')
       ? posesB.find(p=>p.t===Number(key.slice(1))) : poses.find(p=>p.t===Number(which))
@@ -123,9 +149,11 @@ async function start(){
     if(draw)render()
   }
   function reset(){
+    tv?.reset();crouch=0;guide=null
     lens(false)
     walker.reset();walker.camera(cam);keys.clear();slidesAt(false)
     life?.reset();life?.update(0,cam.position)
+    $('hint').hidden=$('carry').hidden=true;subject=null
     sensorsInUse.reset()
     state.selected=null;free=false;$('shots').value='';$('picklabel').textContent='Views'
     dirty=3
@@ -133,6 +161,12 @@ async function start(){
   function settle(){
     lens(false)
     if(!free)return
+    if(state.selected==='poppy'){
+      walker.place({x:cam.position.x,y:0,z:cam.position.z,yaw:cam.rotation.y,pitch:cam.rotation.x})
+      crouch=human.eye-cam.position.y
+      free=false
+      return
+    }
     const [x,y,z]=cam.position.toArray()
     // The phone sometimes leans over a table or bed. Start walking from the
     // nearest unobstructed spot on the same floor, before returning to the walking camera.
@@ -147,7 +181,12 @@ async function start(){
     if(!found)reset()
     free=false
   }
-  function enter(){
+  function captureMouse(){
+    if(!coarse&&!(inspect&&state.pilot)){
+      try{view.requestPointerLock()?.catch(()=>{state.drag=true})}catch{state.drag=true}
+    }
+  }
+  function enter(capture=true){
     if(!state.ready||state.walking)return
     settle();state.clean=false
     document.body.classList.remove('clean')
@@ -155,14 +194,64 @@ async function start(){
     $('menu').inert=true
     view.focus({preventScroll:true})
     state.walking=true
-    if(!coarse&&!(inspect&&state.pilot)){
-      try{view.requestPointerLock()?.catch(()=>{state.drag=true})}catch{state.drag=true}
+    tv?.pause(false)
+    if(capture)captureMouse()
+  }
+  function useTV(target){
+    if(!target||life?.cat.held)return
+    fingers.clear();touch.s=touch.f=0
+    $('hint').hidden=$('carry').hidden=true;subject=null;guide=null
+    walker.vx=walker.vz=walker.step=0
+    tv.pickup(target)
+    if(document.pointerLockElement===view)document.exitPointerLock()
+  }
+  function leaveTV(){
+    tv.putDown()
+    view.focus({preventScroll:true})
+    captureMouse()
+  }
+  function focus(){
+    if(life?.cat.held)return walker.focus()??life.cat
+    if(life?.visible&&life.cat.inReach(cam))return life.cat
+    return tv?.focus()??walker.focus()
+  }
+  function carry(){
+    if(!state.walking||tv?.active||!life?.visible)return
+    const cat=life.cat
+    if(cat.held){
+      const landing=catLanding(world,walker)
+      if(!landing){blockedUntil=performance.now()+1600;return}
+      cat.place(landing.point,landing.turn)
+      const dx=landing.point.x-walker.x,dz=landing.point.z-walker.z
+      guide={yaw:landing.turn,pitch:-Math.atan2(human.eye-.2,Math.hypot(dx,dz))}
+    }else{
+      if(!cat.inReach(cam))return
+      cat.pickup()
+      guide={yaw:walker.yaw,pitch:-.12}
     }
+    guide.startPitch=walker.pitch;guide.startYaw=walker.yaw;guide.age=0
+    blockedUntil=0
+    subject=null
+    interaction()
+  }
+  function look(dx,dy){
+    if(dx||dy)guide=null
+    walker.look(dx,dy)
+  }
+  function use(){
+    if(!state.walking||tv?.active)return
+    const item=focus()
+    if(!item)return
+    if(item===life?.cat)item.pet()
+    else if(item.point)useTV(item)
+    else walker.use(item)
   }
   function pause(){
     if(!state.walking)return
+    tv?.putDown()
+    tv?.pause(true)
     state.walking=false;keys.clear();fingers.clear();touch.s=touch.f=0
-    $('hint').hidden=true;subject=null
+    $('hint').hidden=$('carry').hidden=true;subject=null
     if(document.pointerLockElement===view)document.exitPointerLock()
     document.body.classList.remove('walking')
     $('menu').inert=false;$('label').textContent='Resume'
@@ -172,9 +261,17 @@ async function start(){
   document.addEventListener('pointerlockchange',()=>{
     const had=state.locked
     state.locked=document.pointerLockElement===view
-    if(!state.locked&&had)pause()
+    if(!state.locked&&had&&!tv?.active)pause()
   })
-  $('enter').addEventListener('click',enter)
+  $('enter').addEventListener('click',()=>enter())
+  $('lounge').addEventListener('click',()=>{
+    if(life?.cat.held)return
+    lens(false);free=false;crouch=0
+    walker.place({x:4.52,y:0,z:3.93,yaw:-Math.PI/2,pitch:-.58})
+    walker.camera(cam)
+    enter(false)
+    useTV(tv.focus())
+  })
   $('home').addEventListener('click',reset)
   function setResidents(enabled){
     if(!life)return
@@ -192,21 +289,28 @@ async function start(){
   $('bounce').disabled=!lighting.stats.baked
   $('residents').addEventListener('click',()=>setResidents(!life.visible))
   $('bounce').addEventListener('click',()=>setBounce(!lighting.stats.indirect))
-  $('shots').addEventListener('change',e=>{if(e.target.value)pose(e.target.value);else reset();e.target.blur()})
+  $('shots').addEventListener('change',e=>{
+    if(e.target.value)pose(e.target.value)
+    else reset()
+    // Keyboard selection can leave focus on the last menu toggle. Return
+    // it to the view so Enter always starts walking from the new shot.
+    view.focus({preventScroll:true})
+  })
   $('pause').addEventListener('click',pause)
-  $('hint').addEventListener('click',()=>walker.use())
+  $('hint').addEventListener('click',use)
+  $('carry').addEventListener('click',carry)
   view.addEventListener('mousedown',e=>{
     if(e.button!==0)return
     if(!state.walking)enter()
-    else if(state.locked)walker.use()
+    else if(state.locked)use()
   })
   document.addEventListener('mousemove',e=>{
-    if(!state.walking||(!state.locked&&!(e.buttons&1)))return
+    if(!state.walking||tv?.active||(!state.locked&&!(e.buttons&1)))return
     if(Math.abs(e.movementX)>600||Math.abs(e.movementY)>600)return
-    walker.look(e.movementX*.0021,e.movementY*.0021)
+    look(e.movementX*.0021,e.movementY*.0021)
   })
   view.addEventListener('pointerdown',e=>{
-    if(e.pointerType==='mouse'||!state.walking)return
+    if(e.pointerType==='mouse'||!state.walking||tv?.active)return
     view.setPointerCapture(e.pointerId)
     fingers.set(e.pointerId,{x:e.clientX,y:e.clientY,left:e.clientX<innerWidth*.43})
   })
@@ -215,7 +319,7 @@ async function start(){
     if(b.left){
       touch.s=T.MathUtils.clamp((e.clientX-b.x)/52,-1,1);touch.f=T.MathUtils.clamp((b.y-e.clientY)/52,-1,1)
     } else {
-      walker.look((e.clientX-b.x)*.004,(e.clientY-b.y)*.004)
+      look((e.clientX-b.x)*.004,(e.clientY-b.y)*.004)
       b.x=e.clientX;b.y=e.clientY
     }
   })
@@ -225,7 +329,14 @@ async function start(){
   })
   addEventListener('keydown',e=>{
     if(e.metaKey||e.ctrlKey||e.altKey||e.target===$('shots'))return
-    if(e.code==='KeyL'&&life&&!e.repeat){setResidents(!life.visible);return}
+    if(tv?.active){
+      if(e.code==='Tab'||e.code==='Enter')return
+      e.preventDefault()
+      keys.add(e.code)
+      tv.key(e.code,e.repeat)
+      return
+    }
+    if(e.code==='KeyL'&&life&&!life.cat.held&&!e.repeat){setResidents(!life.visible);return}
     if(e.code==='KeyB'&&lighting.stats.baked&&!e.repeat){setBounce(!lighting.stats.indirect);return}
     if(e.code==='Escape'){pause();return}
     if(e.code==='KeyR'&&!e.repeat)reset()
@@ -233,22 +344,30 @@ async function start(){
       if(e.code==='Enter'&&e.target.tagName!=='BUTTON')enter()
       return
     }
-    if(e.code==='KeyE'&&!e.repeat)walker.use()
+    if(e.code==='KeyE'){if(!e.repeat)use();return}
+    if(e.code==='KeyF'){if(!e.repeat)carry();return}
     keys.add(e.code)
     if(e.code.startsWith('Arrow')||e.code==='Space')e.preventDefault()
   })
   addEventListener('keyup',e=>keys.delete(e.code))
-  addEventListener('blur',()=>{keys.clear();if(!inspect)pause()})
+  addEventListener('blur',()=>{keys.clear();if(tv?.active)tv.blur(true);else if(!inspect)pause()})
+  addEventListener('focus',()=>{if(tv?.active)tv.blur(false)})
   function interaction(){
-    const d=walker.focus(),waiting=d?.waiting
-    if(subject===d && d?.target===state.action && waiting===state.waiting)return
+    const d=focus(),waiting=d?.waiting
+    const held=life?.cat.held,blocked=held&&performance.now()<blockedUntil
+    if(subject===d && d?.target===state.action && waiting===state.waiting&&held===state.held&&blocked===state.blocked)return
+    state.held=held;state.blocked=blocked
+    $('actions').classList.toggle('holding',!!held)
+    $('carry').hidden=!held&&(!life||d!==life.cat)
+    $('carry').querySelector('span').textContent=blocked?'Move to clear floor':held?'Set Poppy down':'Pick up Poppy'
     $('hint').hidden=!d
-    if(d)$('hint').querySelector('span').textContent=waiting?'Step clear':d.target?'Close door':'Open door'
+    if(d)$('hint').querySelector('span').textContent=d===life?.cat?'Pet Poppy':
+      d.point?'Pick up controller':waiting?'Step clear':d.target?'Close door':'Open door'
     subject=d;state.action=d?.target;state.waiting=waiting
   }
   function position(){return {x:walker.x,y:walker.y,z:walker.z,yaw:walker.yaw,pitch:walker.pitch,distance:walker.distance,focus:walker.focus()?.id,doors:Object.fromEntries(world.doors.map(d=>[d.id,d.fraction]))}}
   if(inspect){
-    window.h206={sensors:sensorsInUse,film,drawing,drawInfo,life,renderer,world,cam,walker,pose,render,position,state,poses,posesB,lighting,reset,enter,pause,settle,
+    window.h206={sensors:sensorsInUse,film,drawing,drawInfo,life,tv,renderer,world,cam,walker,pose,render,position,state,poses,posesB,lighting,reset,enter,pause,settle,
       ground:(x,y,z)=>ground(world.floors,x,y,z,.76),canStand:(x,y,z)=>!hit(world,x,y,z),
       setIndirect(v){setBounce(v);render()},
       doors(ids){seekDoors(world,ids);render()},
@@ -265,22 +384,49 @@ async function start(){
   render()
   if(warm)await drainQueue(renderer)
   state.ready=true
+  $('lounge').disabled=!tv
+  $('shots').querySelector('[value=poppy]').disabled=!life
   $('loading').hidden=true;$('label').textContent='Explore';$('enter').disabled=false
   document.documentElement.dataset.ready='true'
   let previous=performance.now()
   const pressed=k=>keys.has(k)?1:0
   function frame(t){
     const dt=Math.min(.075,Math.max(.0001,(t-previous)*.001));previous=t
-    if(state.walking){
-      walker.look((pressed('ArrowRight')-pressed('ArrowLeft'))*dt*1.7,(pressed('ArrowDown')-pressed('ArrowUp'))*dt*1.32)
+    if(tv?.active){
+      walker.doors(dt)
+      tv.update(dt)
+      sensorsInUse.update(cam.position,dt)
+      life.update(dt,cam.position)
+      render(dt)
+    }else if(state.walking){
+      look((pressed('ArrowRight')-pressed('ArrowLeft'))*dt*1.7,(pressed('ArrowDown')-pressed('ArrowUp'))*dt*1.32)
       // A local QA run supplies only movement inputs. Walking, collision,
       // focus, door motion, residents and rendering follow the same path.
       const controls=inspect&&state.pilot?state.pilot(dt,t):null
       walker.tick(dt,controls?.[0]??(touch.f+pressed('KeyW')-pressed('KeyS')),
         controls?.[1]??(touch.s+pressed('KeyD')-pressed('KeyA')),keys.has('ShiftLeft')?.74:human.pace)
+      // Follow the lift or landing unless the visitor is already looking around.
+      if(guide){
+        guide.age+=dt
+        const k=reduced?1:life.cat.held?T.MathUtils.smoothstep(guide.age,.19,.68):T.MathUtils.smoothstep(guide.age,0,.55)
+        walker.pitch=T.MathUtils.lerp(guide.startPitch,guide.pitch,k)
+        walker.yaw=T.MathUtils.lerp(guide.startYaw,guide.yaw,k)
+        if(guide.age>.74)guide=null
+      }
       walker.camera(cam,reduced?0:1)
+      if(crouch>0){
+        if(walker.distance>0||walker.y!==0||life?.cat.held||guide){
+          const rise=Math.min(crouch,reduced?crouch:dt*1.9)
+          crouch-=rise
+          if(!life?.cat.held&&!guide)walker.pitch=Math.max(-1.51,walker.pitch-.61*rise)
+        }
+        cam.position.y-=crouch
+        cam.updateMatrixWorld()
+      }
+      tv?.update(dt)
       if(walker.y===0&&walker.x<4.4&&walker.z>3.1)slidesAt(true)
       sensorsInUse.update(cam.position,dt)
+      arms?.hold(cam,walker)
       life?.update(dt,cam.position);interaction();render(dt)
     }else if(dirty>0){render();dirty--}
     requestAnimationFrame(frame)

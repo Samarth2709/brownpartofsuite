@@ -10,17 +10,19 @@ The shell, millwork, kitchen equipment, furnishings, textiles, courtyard and hou
 
 ## People and animals
 
-The four base meshes below were released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). A seated figure at the dining table and a black-and-white cat on the circular scratcher appear in the walkthrough. Their appearance and motion here are original interpretations. The resting figure in A and the ginger tabby in F are imagined occupants of rooms outside the filmed interiors. Both people have concealed faces. Press **L** to hide or restore all four.
+The two base meshes below were released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). A seated figure at the dining table and a black-and-white cat on the circular scratcher appear in the walkthrough. Their appearance and motion here are original interpretations. Press **L** to hide or restore them.
 
 | Source | Local adaptation |
 | --- | --- |
 | [Innerscene · Seated reading](https://www.innerscene.com/tools/library/3d-parts/seated-reading-3d-person-seated-a5ebe9b3), adapted by Innerscene from MakeHuman | Retained clothing, footwear, parts of the collar and hands. Omitted the original head and skin maps. Fitted the body to the chair and desk. Built a covered head, tinted glasses, cap, headphones, knit collar, curved notebook and grip. |
-| [Mint · Woman sitting hugging knees](https://mint.gg/free-3d-models/woman-sitting-hugging-knees) | Set the figure on the bed in A. Shaped hair, cuffs, hands, pants, socks and seams around the resting pose, with the head tucked down. |
-| [Mint · Tuxedo cat](https://mint.gg/free-3d-models/tuxedo-cat) | Added a skeleton, articulated paws, short fur, eyes and whiskers. The route, glances and sidesteps respond to a nearby visitor. |
-| [Mint · Sleeping curled cat](https://mint.gg/free-3d-models/sleeping-curled-cat) | Added markings, fur, closed eyelids, whiskers, a curled resting pose and breathing movement in F. |
+| [Mint · Tuxedo cat](https://mint.gg/free-3d-models/tuxedo-cat) | Added a skeleton, articulated paws, combed fur, moving irises and eyelids, whiskers, a ribbon and a swinging paw tag. Poppy responds to the visitor, petting and the lit TV. |
 
-The compact mesh and texture files are already in `public/life`. The browser and lighting rebuild need no model downloads. The optional import script `scripts/occupants/prepare.py` reads the four original GLBs in `private/assets`, checks their SHA-256 digests and repacks the needed data. If an original is absent, the script tries its public download URL. Runtime rigging and animation live in `src/life`.
+The compact mesh and texture files are already in `public/life`. The browser and lighting rebuild need no model downloads. The optional import script `scripts/occupants/prepare.py` reads the two original GLBs in `private/assets`, checks their SHA-256 digests and repacks the needed data. If an original is absent, the script tries its public download URL. Runtime rigging and animation live in `src/life`.
+
+## Suite TV
+
+Sunbreak Drive, its city and cars, the first-person hands and the synthesized engine sounds were created for this project. GTA TV plays Rockstar Games’ Los Santos Tuners, Cunning Stunts, Transform Races, Special Vehicle Circuit and First Person Experience trailers from the [Grand Theft Auto V Legacy listing on Steam](https://store.steampowered.com/app/271590/). The [playlist](../src/play/broadcast.js) references public streams. The project contains no GTA game files or copies of the videos. Live input uses only a window the visitor chooses.
 
 ## Software
 
-The browser renderer uses [Three.js](https://threejs.org/), distributed under the [MIT license](../public/three-license.txt). Vite builds the local browser bundle. Node.js and a C++20 compiler run the offline light transport code. Chrome testing and the private comparison pipeline use Playwright, FFmpeg and Python.
+The browser renderer uses [Three.js](https://threejs.org/), distributed under the [MIT license](../public/three-license.txt). GTA TV loads [hls.js](https://github.com/video-dev/hls.js) under the [Apache 2.0 license](../public/hls-license.txt) on browsers without native HLS playback. Vite builds the local browser bundle. Node.js and a C++20 compiler run the offline light transport code. Chrome testing and the private comparison pipeline use Playwright, FFmpeg and Python.

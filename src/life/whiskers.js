@@ -19,15 +19,58 @@ function layer(parent,name,material,positions,colors,indices,normals){
 }
 
 // Measured around the painted eyes. The right edge of the positive-X
-// iris extends farther towards the ear. Keep the painted iris and pupil
-// underneath a thin reflective dome, including during a partial blink.
+// iris extends farther towards the ear.
 function dome(x,y){
   const dx=x-97,dy=y-170
   return 350.3-.284*dx-.0093*dx*dx-.0144*dy*dy
 }
 
+// Radial flecks, an amber inner ring and a dark limbal margin. Map both
+// irises onto a curved surface below the cornea, behind the sliding lids.
+function irises(parent,glass,lens,coords){
+  const size=192,pixels=new Uint8ClampedArray(size*size*4)
+  const random=seeded(6621)
+  for(let i=0;i<size*size;i++){
+    const x=(i%size+.5)/size*2-1,y=(Math.floor(i/size)+.5)/size*2-1
+    const r=Math.hypot(x,y),a=Math.atan2(y,x)
+    const rays=.1*Math.sin(63*a+2*r)+.082*Math.cos(131*a-5*r)+.17*(random()-.5)
+    const light=ease(1,.76,r)*(.91-.42*y+rays)
+    const amber=ease(.76,.39,r)
+    const pupil=ease(.95,1.085,Math.hypot(x/.29,y/.63))
+    const v=light*pupil
+    pixels.set([8+v*(133+53*amber),10+v*(161+4*amber),12+v*(82-36*amber),255],4*i)
+  }
+  const map=new T.DataTexture(new Uint8Array(pixels.buffer),size,size)
+  map.colorSpace=T.SRGBColorSpace
+  map.generateMipmaps=true
+  map.minFilter=T.LinearMipmapLinearFilter;map.magFilter=T.LinearFilter
+  map.needsUpdate=true
+  const geo=new T.BufferGeometry()
+  const p=glass.slice()
+  for(let i=0;i<p.length;i+=3)p[i+2]-=1.8
+  geo.setAttribute('position',new T.Float32BufferAttribute(p,3))
+  const uv=new T.Float32BufferAttribute(coords,2).setUsage(T.DynamicDrawUsage)
+  geo.setAttribute('uv',uv)
+  geo.setIndex(lens)
+  geo.computeVertexNormals()
+  const iris=mesh(parent,mat(0xffffff,{map,roughness:.52}),geo)
+  iris.name='Poppy · jade irises'
+  iris.userData.noBake=true
+  let lastX,lastWidth
+  return (look,width)=>{
+    if(Math.abs(look-lastX)<.002&&Math.abs(width-lastWidth)<.003)return
+    lastX=look;lastWidth=width
+    for(let i=0;i<uv.count;i++){
+      const x=coords[2*i],y=coords[2*i+1]
+      // Move the pupil without pulling the outer edge across the eyelids.
+      uv.setXY(i,.5+.5*(x-(1-x*x)*(look+width*x)),.5+.5*y)
+    }
+    uv.needsUpdate=true
+  }
+}
+
 function eyes(parent){
-  const glass=[],tint=[],lens=[],skin=[],fur=[],lids=[],columns=[]
+  const glass=[],tint=[],lens=[],skin=[],fur=[],lids=[],columns=[],coords=[]
   const width=20,height=10
   const rim=[0x09090b,0x252122,0x171619,0x111114,0x131316,0x131416,0x111214,0x101113].map(c=>new T.Color(c))
   function strip(index,start,rows,sign,stride=rows+1){
@@ -48,6 +91,7 @@ function eyes(parent){
     for(let j=0;j<=height;j++){
       const v=2*j/height-1,py=y+v*h
       glass.push(side*x,py,dome(x,py)-inset)
+      coords.push(side*(u+.036),v*Math.sqrt(q)*.68)
       // Let just a little of the lower iris scatter the incident light.
       const scatter=ease(.08,-.68,v)
       tint.push(.038*scatter,.046*scatter,.009*scatter,.92*ease(1,.68,Math.abs(v))*(1-corner))
@@ -63,6 +107,7 @@ function eyes(parent){
       if(i<width)strip(lids,start,rim.length-1,side*dir,2*rim.length)
     }
   }
+  const track=irises(parent,glass,lens,coords)
   layer(parent,'Corneal reflections',mat(0xffffff,{vertexColors:true,roughness:.055,
     transparent:true,depthWrite:false,blending:T.AdditiveBlending}),glass,tint,lens)
 
@@ -90,7 +135,7 @@ function eyes(parent){
     lidsGeo.computeVertexNormals()
   }
   close(0)
-  return close
+  return {close,track}
 }
 
 // Root, tip, then vertical and forward bow at mid-length. Three staggered
@@ -121,7 +166,9 @@ function vibrissae(parent){
     for(const [x,y,z,tx,ty,tz,arch,bow] of row){
       const dx=side*(tx-x)*(.94+.12*random())
       const dy=ty-y+15*(random()-.5),dz=tz-z+25*(random()-.5)
-      const radius=(fine?.66:1.04)*(.81+.31*random())
+      // A literal whisker is narrower than a sample at arm's length. Give
+      // it a wider, translucent footprint so it fades instead of sparkling.
+      const radius=(fine?1.52:2.22)*(.86+.24*random())
       const shade=(fine?.66:1)*(.62+.35*random())
       for(let i=0;i<=steps;i++){
         const t=i/steps,bend=4*t*(1-t),slope=4-8*t
@@ -129,22 +176,24 @@ function vibrissae(parent){
         const tangent=V(dx,dy+arch*slope,dz+bow*slope).normalize()
         const across=V(-tangent.y,tangent.x,0).normalize()
         const up=V().crossVectors(tangent,across)
-        const r=radius*(.16+.84*(1-t)**.85)
+        const r=radius*(.62+.38*(1-t)**.85)
         const value=shade*(.29+.71*ease(0,.18,t))
+        const opacity=(fine?.35:.44)*(1-.84*t*t)
         const start=positions.length/3
         for(let k=0;k<4;k++){
           const a=tau*k/4
           const n=across.clone().multiplyScalar(Math.cos(a)).addScaledVector(up,Math.sin(a))
           positions.push(...n.clone().multiplyScalar(r).add(point).toArray())
           normals.push(...n.toArray())
-          colors.push(.84*value,.79*value,.70*value,1)
+          colors.push(.84*value,.79*value,.70*value,opacity)
           const l=start+k,m=start+(k+1)%4
           if(i<steps)indices.push(l,m,l+4,l+4,m,m+4)
         }
       }
     }
   }
-  layer(parent,'Whiskers and brow hairs',mat(0xffffff,{roughness:.56,vertexColors:true}),
+  layer(parent,'Whiskers and brow hairs',mat(0xffffff,{roughness:.72,vertexColors:true,
+    transparent:true,depthWrite:false}),
     positions,colors,indices,normals)
 }
 
@@ -152,13 +201,15 @@ export function whiskers(head){
   const face=group(head,'Muzzle and eyes')
   face.scale.setScalar(.001)
   vibrissae(face)
-  const close=eyes(face)
-  return function blink(time){
+  const {close,track}=eyes(face)
+  return function blink(time,stroke=0,alert=0,watch=0,look=0){
     const t=time%19.4
     // A quick closure, brief contact and gentler release. The slower
     // blink has a shallow follow-up before the eyes settle fully open.
     const pulse=(start,down,hold,up)=>ease(start,start+down,t)*(1-ease(start+down+hold,start+down+hold+up,t))
-    close(pulse(3.49,.116,.046,.198)+pulse(9.17,.205,.09,.36)+
-      .43*pulse(9.96,.117,.013,.213)+pulse(16.81,.105,.04,.201))
+    const natural=pulse(3.49,.116,.046,.198)+pulse(9.17,.205,.09,.36)+
+      .43*pulse(9.96,.117,.013,.213)+pulse(16.81,.105,.04,.201)
+    close(Math.max(natural,ease(.1,.94,stroke)*.92))
+    track(.16*look+.033*Math.tanh(5*Math.sin(time*1.14)),.36*alert-.22*watch)
   }
 }
