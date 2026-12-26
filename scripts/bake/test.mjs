@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import * as T from 'three'
-import { collect, corner, daylightPortals, sunDir } from '../../src/lighting/scene.js'
+import { collect, corner, daylightPortals, sky, sunDir } from '../../src/lighting/scene.js'
 import { L } from '../../src/layout.js'
 import { ambientProbes } from '../../src/lighting/probes.js'
 import { setupLighting } from '../../src/lighting/index.js'
@@ -654,9 +654,11 @@ test('floor gloss follows both window angle and occlusion below the table',()=>{
     return {pixels,blue,na}
   }
   const {pixels,blue,na}=run([])
-  assert.ok(blue(2.9,2.5,na/2,3)>1,'window is visible beside the book table')
-  assert.ok(blue(2.7,1.9,na/2,3)<.4,'tabletop blocks the window at floor level')
-  assert.ok(blue(2.9,2.5,0,3)<.18,'room-facing ray should only see indirect light')
+  // Fractions of the vault, so a change of sky colour does not move them.
+  const vault=(...at)=>33.43*blue(...at)/sky[2]
+  assert.ok(vault(2.9,2.5,na/2,3)>1,'window is visible beside the book table')
+  assert.ok(vault(2.7,1.9,na/2,3)<.4,'tabletop blocks the window at floor level')
+  assert.ok(vault(2.9,2.5,0,3)<.18,'room-facing ray should only see indirect light')
   assert.equal(blue(4.8,2,na/2,3),0,'closed room stays dark')
   assert.deepEqual(run([]).pixels,pixels,'per-cell seeds must be stable')
   const sealed=run(['--sealed'])

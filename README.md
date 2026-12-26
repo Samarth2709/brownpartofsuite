@@ -4,7 +4,11 @@ A full-scale model of the townhouse. Start outside the gray door, walk up throug
 
 ## Open the suite
 
-From the project directory on the Mac, run `npm start` and open [H206 in Chrome](http://127.0.0.1:4206/). The production build includes the lighting, surface textures and resident assets. Allow a few seconds for Chrome to prepare the room. Use a desktop with hardware-accelerated WebGL 2.
+Open [the public walkthrough](https://samarth2709.github.io/BrownPartofSuite/) in Chrome on a computer. The first visit downloads about 90 MB.
+
+To run it locally, go to the project directory on the Mac, run `npm start` and open [H206 in Chrome](http://127.0.0.1:4206/). The production build includes the lighting, surface textures and resident assets. Allow a few seconds for Chrome to prepare the room. Use a desktop with hardware-accelerated WebGL 2.
+
+Choose who you are on the opening screen. There are eight people to start from. **Edit** changes body, face, skin, hair and clothes, and **New** makes somebody from scratch, at random, from a shared code or from a 3D figure file. Your own characters stay in this browser. While exploring you see your hands, body and feet, and your reflection in every mirror. [More about characters](docs/characters.md).
 
 Click **Explore**, then press **E** to open the door. Look toward the opening to close it from the other side. A moving door waits if you stand in its path.
 
@@ -74,6 +78,8 @@ node src/architecture/check.mjs
 node scripts/measure.mjs
 ```
 
+Pushing to `main` tests, builds and publishes the walkthrough to GitHub Pages. Pull requests run the same tests and build without publishing. See [the workflow](.github/workflows/pages.yml).
+
 The optional image checks use installed Google Chrome, FFmpeg and the packages in [scripts/requirements.txt](scripts/requirements.txt). With the server running, use a Python 3.12 virtual environment and run the checks separately so recording and screenshot work cannot affect frame timing.
 
 ```sh
@@ -81,6 +87,7 @@ python scripts/controls.py input-check
 python scripts/check_carry.py
 python scripts/check_tv.py --online
 python scripts/walk.py timing --width 1920
+python scripts/arrive.py home --width 1920
 python scripts/walk.py tour --width 1920 --record 18
 python scripts/references.py --reserved
 python scripts/capture.py proof --width 1280 --bounce
@@ -89,13 +96,15 @@ node scripts/gallery.mjs proof
 python scripts/check-gallery.py
 ```
 
-Walk data and recordings go into `private/qa/`. Reference preparation requires the extracted local archive. The gallery command replaces the private comparison viewer with the named capture.
+Walk data and recordings go into `private/qa/`. The homecoming route in `arrive.py` writes to `private/firstperson/`. Reference preparation requires the extracted local archive. The gallery command replaces the private comparison viewer with the named capture.
 
 The TV check uses a generated video stream for Live input so it never captures your desktop. Omit `--online` to skip the remote playlist check.
 
 ## Model notes
 
 - [Geometry, scale and plan alignment](docs/layout.md)
+- [Walking, stairs, hands and the sofa](docs/movement.md)
+- [Choosing, editing and importing characters](docs/characters.md)
 - [Phone lens and pose calibration](docs/camera-fit.md)
 - [Baked and live lighting](docs/lighting.md)
 - [Resident models, licenses and original materials](docs/credits.md)

@@ -90,7 +90,7 @@ test('rolled and offset portrait views see a fresh second image in either B mirr
     const eye=reflected(cam.position,first)
     assert.ok(eye.distanceTo(outer.camera.position)<1e-10)
     assert.ok(reflected(eye,second).distanceTo(inner.camera.position)<1e-10)
-    assert.deepEqual([inner.target.width,inner.target.height,outer.target.width,outer.target.height],[288,512,576,1024])
+    assert.deepEqual([inner.target.width,inner.target.height,outer.target.width,outer.target.height],[360,640,720,1280])
     assert.equal(inner.target.texture.type,T.HalfFloatType)
     shared??=inner.target
     assert.equal(inner.target,shared)
@@ -110,7 +110,7 @@ test('rolled and offset portrait views see a fresh second image in either B mirr
   }
   cam.aspect=16/9;cam.updateProjectionMatrix()
   assert.equal(draw(),2)
-  assert.deepEqual(calls.map(c=>[c.target.width,c.target.height]),[[512,288],[1024,576]])
+  assert.deepEqual(calls.map(c=>[c.target.width,c.target.height]),[[640,360],[1280,720]])
 })
 
 test('hidden, misaligned and unrelated mirrors never launch an extra pass',()=>{

@@ -4,6 +4,9 @@ import {createHands} from './hands.js'
 import {createDrive} from './drive.js'
 import {motor} from './motor.js'
 import {screenSurface} from './display.js'
+import {contact} from './seating.js'
+import {Seat} from './seat.js'
+import {createLap} from './lap.js'
 
 const $=id=>document.getElementById(id)
 const smooth=T.MathUtils.smoothstep
@@ -42,7 +45,7 @@ export function gamepadInput(pad,keys){
   if(button(8))keys.add('KeyR')
 }
 
-export function suiteTV({world,renderer,cam,keys,reduced,onLeave}){
+export function suiteTV({world,renderer,cam,keys,reduced,onLeave,stand,walker=null,light=null,body=()=>null}){
   const panel=world.mirrors.find(m=>m.userData.mirror==='tv')
   const center=panel.getWorldPosition(new T.Vector3()),pads=[]
   world.scene.traverse(node=>{
@@ -50,10 +53,12 @@ export function suiteTV({world,renderer,cam,keys,reduced,onLeave}){
   })
   const ui=$('tv'),inputs=ui.querySelectorAll('[data-input]')
   const display=screenSurface(panel),{show}=display
-  const start=cam.clone(),seat=new T.Vector3(center.x-2.405,1.105,center.z)
+  const seat=new Seat({world,cam,walker,center,pads}),{stance}=seat
   const facing=new T.Quaternion(),angle=new T.Euler(0,-Math.PI/2,0,'YXZ')
   const held=new Set(),touch=new Set(),taps=new Set()
-  let selected=null,elapsed=0,mode=null,drive,hands,sound,card
+  let selected=null,elapsed=0,mode=null,drive,hands,lap,sound,card
+  // Between the first reach and the seat, and on the way back up.
+  let move=null,grasped=false,leaving=false
   let clip=0,paused=false,muted=false,blurred=false,suspended=false
 
   function notice(title,caption){
@@ -118,33 +123,67 @@ export function suiteTV({world,renderer,cam,keys,reduced,onLeave}){
       }else feed.live()
     }
   }
+  function listen(){sound??=motor()}
+  function build(){
+    if(body()){
+      lap??=createLap({scene:world.scene,light})
+      stance.lap=lap
+    }else hands??=createHands()
+    drive??=createDrive(renderer)
+  }
   function pickup(target){
     if(!target||selected)return
-    selected=target
-    selected.node.visible=false
-    start.position.copy(cam.position)
-    start.quaternion.copy(cam.quaternion)
-    elapsed=reduced?1:0
-    hands??=createHands()
-    hands.reach(cam,selected.node)
-    if(!sound)sound=motor()
+    build()
+    selected=seat.begin(target,body()?.perch)
+    move=seat.move
+    elapsed=reduced?9+seat.wait:0
+    leaving=grasped=false
+    if(lap){
+      lap.inputs.settle()
+      lap.lie(selected.node)
+    }else{
+      hands.settle()
+      hands.reach(cam,selected.node)
+    }
     blurred=suspended=false
+    clear()
+    if(reduced)grasp()
+  }
+  // The room's controller changes hands under the fingers, once they close.
+  function grasp(){
+    grasped=true
+    selected.node.visible=false
+    if(lap)lap.node.visible=true
+    seat.settle()
+    listen()
     ui.hidden=false
     if(mode===null)select('drive')
-    else{clear();audio()}
+    else audio()
   }
   // The controller owns the seated view and input, never the TV signal.
-  function putDown(){
-    if(!selected)return
-    clear()
+  // Stand in one movement and leave it where it was. Menus and saved views
+  // interrupt the movement and need the walking camera straight away.
+  function putDown(now=true){
+    if(!selected||leaving&&!now)return
+    if(!leaving){
+      clear()
+      ui.hidden=true
+    }
+    if(!now&&!reduced){
+      leaving=true;elapsed=0
+      seat.leave(stand)
+      hands?.reach(cam,selected.node)
+      rise(0)
+      return
+    }
     selected.node.visible=true
-    selected=null
+    if(lap)lap.node.visible=false
+    selected=move=null
+    leaving=grasped=false
     cam.zoom=1
-    cam.position.copy(start.position)
-    cam.quaternion.copy(start.quaternion)
+    stand()
     cam.updateProjectionMatrix()
     cam.updateMatrixWorld()
-    ui.hidden=true
   }
   function powerOff(){
     feed.stop()
@@ -157,7 +196,7 @@ export function suiteTV({world,renderer,cam,keys,reduced,onLeave}){
     onLeave()
   }
   function key(code,repeat){
-    if(repeat)return
+    if(repeat||leaving)return
     switch(code){
       case 'Escape':case 'KeyE':case 'KeyF':onLeave();break
       case 'Digit0':switchOff();break
@@ -187,6 +226,24 @@ export function suiteTV({world,renderer,cam,keys,reduced,onLeave}){
     button.onlostpointercapture=()=>touch.delete(button.dataset.key)
   }
 
+  // Follow the walking view on the way up, so looking around still works.
+  function rise(dt){
+    move=seat.rise(elapsed,stand,grasped)
+    cam.updateProjectionMatrix()
+    if(move.done){putDown();return}
+    cam.updateMatrixWorld()
+    if(grasped&&move.placed){
+      grasped=false;selected.node.visible=true
+      if(lap)lap.node.visible=false
+    }
+    held.clear()
+    lap?.update(dt,empty)
+    if(mode==='drive'&&!suspended){
+      drive.update(dt,empty)
+      sound?.tick(drive.state,false)
+    }
+  }
+
   function update(dt){
     if(!selected){
       if(mode==='drive'||mode==='clips'){
@@ -201,19 +258,21 @@ export function suiteTV({world,renderer,cam,keys,reduced,onLeave}){
       return
     }
     elapsed+=dt
-    const t=smooth(elapsed,0,.69)
+    if(leaving){rise(dt);return}
+    // Somebody else may have taken the visitor's place, taller or smaller.
+    const perch=body()?.perch
+    if(perch)seat.at.y+=(perch-seat.at.y)*(1-Math.exp(-6*dt))
+    if(!grasped&&elapsed-seat.wait>=contact)grasp()
     // Same wall panel and perspective lens as walking. Ease to seated eye
     // level and frame the screen above the controller at any aspect ratio.
     const headroom=T.MathUtils.clamp(54/innerHeight,.07,.2)
     const h=Math.min(.755-headroom,cam.aspect*.505)
     const span=panel.geometry.parameters.height/h
-    const tan=span/(2*(center.x-seat.x))
+    const tan=span/(2*(center.x-seat.at.x))
     const offset=.088-(headroom-.07)/2
-    angle.x=-Math.atan((seat.y-center.y+span*offset)/(center.x-seat.x))
+    angle.x=-Math.atan((seat.at.y-center.y+span*offset)/(center.x-seat.at.x))
     facing.setFromEuler(angle)
-    cam.position.lerpVectors(start.position,seat,t)
-    cam.quaternion.slerpQuaternions(start.quaternion,facing,t)
-    cam.zoom=T.MathUtils.lerp(1,Math.tan(cam.fov*Math.PI/360)/tan,t)
+    move=seat.sit(elapsed,facing,Math.tan(cam.fov*Math.PI/360)/tan)
     cam.updateProjectionMatrix()
     cam.updateMatrixWorld()
     held.clear()
@@ -222,17 +281,39 @@ export function suiteTV({world,renderer,cam,keys,reduced,onLeave}){
     const pad=navigator.getGamepads?.().find(p=>p?.mapping==='standard')
     if(pad)gamepadInput(pad,held)
     ui.classList.toggle('pad',!!pad)
+    lap?.update(dt,mode==='clips'?empty:held)
     if(mode==='drive'&&!blurred){
       drive.update(dt,held)
       sound?.tick(drive.state,held.has('KeyW')||held.has('ArrowUp'))
     }else if(mode==='clips')feed.volume(.38)
   }
-  function overlay(dt){
-    if(selected)hands.render(renderer,dt,mode==='clips'?empty:held,smooth(elapsed,0,.75),cam.aspect)
+  // The visitor's own hands and the pad, seen by the lens for the lap.
+  function foreground(){
+    if(!selected||!grasped||!lap||move.take<=0)return null
+    const who=body()
+    return who?lap.view(cam,move.take,who.figure.root):null
   }
-  return {update,overlay,pickup,putDown,key,
+  function overlay(dt){
+    if(!selected)return
+    if(lap)return
+    if(move.take<1)hands.follow(cam,selected.node)
+    hands.render(renderer,dt,mode==='clips'?empty:held,move.take,cam.aspect,move.close,!grasped)
+  }
+  // Link programs and upload meshes under the loading screen. Building the
+  // hands and the game on the first pickup froze the view for half a second.
+  function warm(draw){
+    build()
+    drive.update(0,empty)
+    show(drive.texture)
+    if(lap){lap.node.visible=true;lap.node.position.copy(center);lap.node.position.x-=.7}
+    try{draw(center)}finally{show(null);if(lap)lap.node.visible=false}
+    if(hands)for(const resting of [false,true])hands.render(renderer,0,empty,1,cam.aspect,1,resting)
+  }
+  return {update,overlay,foreground,stance,pickup,putDown,key,warm,listen,
     focus:()=>controllerTarget(cam,center,pads),
     get active(){return !!selected},
+    get leaving(){return leaving},
+    get move(){return move},
     get mode(){return mode},
     get car(){return drive?.state},
     get video(){return feed.video},
@@ -243,6 +324,6 @@ export function suiteTV({world,renderer,cam,keys,reduced,onLeave}){
       if(value)clear()
       if(mode&&mode!=='live'){suspended=value;audio()}
     },
-    dispose(){putDown();powerOff();drive?.dispose();hands?.dispose();card?.dispose();display.dispose();sound?.dispose()}
+    dispose(){putDown();powerOff();drive?.dispose();hands?.dispose();lap?.dispose();card?.dispose();display.dispose();sound?.dispose()}
   }
 }

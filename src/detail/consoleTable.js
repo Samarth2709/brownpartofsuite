@@ -35,8 +35,8 @@ function face(p,m,r,y,arc,up=false) {
 
 function maple(p,r,y) {
   const arc=angles(112).map(a=>a-pi)
-  const finish=mat('maple',{color:0xeec386,roughness:.34})
-  const edge=mat('maple',{color:0xeec386,roughness:.29,vertexColors:true})
+  const finish=mat('maple',{color:0xf0bc83,roughness:.34})
+  const edge=mat('maple',{color:0xf0bc83,roughness:.29,vertexColors:true})
   // Inset, drop from the face, vertical normal and relative edge tone.
   // The narrow roundovers have their own normals so the long vertical
   // band between them doesn't flatten the highlights.
@@ -67,7 +67,7 @@ function maple(p,r,y) {
 }
 
 function upholstery(p,r,y) {
-  const cloth=mat('navy',{color:0x465a79,roughness:.93,vertexColors:true})
+  const cloth=mat('navy',{color:0x485a70,roughness:.93,vertexColors:true})
   // The fabric turns under at the bottom, pinches at the hem and rounds
   // back into the underside of the board. Keep the long side nearly taut.
   const rows=[

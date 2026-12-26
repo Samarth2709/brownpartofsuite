@@ -111,3 +111,73 @@ body:not(.walking) #actions,.clean #actions,.clean #pause{display:none}
   .tv-help{right:1vw;transform:none;bottom:2vh;text-align:right}
   #tv #clips-help button{min-height:26px}
 }
+
+/* Who the visitor is. The figure stands in the room behind this panel, so it
+   stays a quiet column that ends just above the row with Explore. */
+#cast{position:absolute;left:3.3vw;bottom:calc(var(--menu,130px) + 26px);width:clamp(292px,27vw,400px);max-height:calc(100% - var(--menu,130px) - 48px);display:flex;flex-direction:column;gap:22px;pointer-events:none;isolation:isolate}
+#cast[hidden],.clean #cast,.walking #cast,.editing #cast{display:none}
+#cast::before{content:"";position:fixed;inset:0 auto 0 0;width:min(60vw,900px);z-index:-1;background:linear-gradient(90deg,rgba(13,15,16,.74),rgba(13,15,16,.56) 40%,transparent)}
+#cast .you{text-shadow:0 1px 10px #0007}
+#cast button{pointer-events:auto}
+#cast h2{font:normal clamp(38px,3.5vw,58px)/1 "Iowan Old Style",Baskerville,Georgia,serif;letter-spacing:-.035em;margin:.2em 0 0 -.03em;overflow-wrap:anywhere}
+#you-about{font-size:14px;letter-spacing:0;font-weight:500;text-transform:none;line-height:1.45;margin:.7em 0 0;color:#efeadd;max-width:30em}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.pill,.acts button{display:inline-flex;align-items:center;justify-content:center;gap:.5em;min-height:40px;padding:0 1.05em 0 .9em;border-radius:2em;border:1px solid #fff9ed70;background:#1e201b66;font-size:14px;font-weight:600;white-space:nowrap;transition:background .2s}
+.pill:hover,.acts button:hover{background:#fffbef2b}
+.pill svg,.acts svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#people{display:grid;grid-template-columns:repeat(4,1fr);gap:12px 10px;overflow:auto;padding:5px;margin:-5px;pointer-events:auto;touch-action:pan-y;scrollbar-width:thin;scrollbar-color:#fff5 transparent;scroll-padding:8px}
+#people button{display:block;padding:0;font-size:12.5px;font-weight:600;text-align:center;min-width:0;color:#eae5d8}
+#people img,#people i{display:block;width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:12px;background:#4b4a44;box-shadow:0 0 0 1px #fff3;transition:box-shadow .18s,filter .18s;filter:brightness(.84)}
+#people span{display:block;margin-top:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#people button:hover img{filter:none;box-shadow:0 0 0 1px #fff9}
+#people [aria-checked=true]{color:white}
+#people [aria-checked=true] :is(img,i){filter:none;box-shadow:0 0 0 2.5px #fffaf0}
+#people button:focus-visible{outline:0}
+#people button:focus-visible :is(img,i){box-shadow:0 0 0 2px #20211f,0 0 0 4.5px #fffaf0}
+[aria-busy=true]{position:relative}
+[aria-busy=true]::after{content:"";position:absolute;left:50%;top:calc(50% - 24px);width:22px;height:22px;margin-left:-11px;border-radius:50%;border:2.5px solid #fff5;border-top-color:white;animation:turn .8s linear infinite}
+@keyframes turn{to{transform:rotate(1turn)}}
+.acts button[aria-busy=true]{color:transparent}
+.acts button[aria-busy=true]::after{top:calc(50% - 11px)}
+.staged #view{cursor:grab}
+.staged #view:active{cursor:grabbing}
+.staged:not(.clean) #view:focus-visible{outline:2px solid #fffcf3;outline-offset:-6px}
+#who{align-items:center;gap:.6em;min-height:3.25em;padding:0 1.15em 0 .4em;border:1px solid #fff9ed80;border-radius:2em;background:#1e201b4d;backdrop-filter:blur(10px);font-weight:600;white-space:nowrap}
+#who:not([hidden]){display:inline-flex}
+#who:hover{background:#fffbef2b}
+#who:disabled,.staged #who{display:none}
+#who img{width:2.55em;height:2.55em;border-radius:50%;object-fit:cover;object-position:50% 22%;background:#4b4a44}
+#note{position:absolute;left:50%;top:max(22px,env(safe-area-inset-top));transform:translate(-50%,-12px);max-width:min(88vw,30em);padding:.75em 1.3em;border-radius:1.6em;background:#171a18e0;font-size:14px;font-weight:500;line-height:1.4;text-align:center;opacity:0;visibility:hidden;transition:opacity .2s,transform .2s,visibility .2s;pointer-events:none;z-index:5}
+#note.shown{opacity:1;visibility:visible;transform:translate(-50%,0)}
+.staged.editing #menu{visibility:hidden;opacity:0}
+@media(max-height:640px) and (min-aspect-ratio:1/1){
+  #cast{gap:14px;width:clamp(270px,38vw,360px);bottom:calc(var(--menu,130px) + 12px);max-height:calc(100% - var(--menu,130px) - 20px)}
+  #cast h2{font-size:32px}.acts{margin-top:10px}#you-about{display:none}
+  .staged :is(.help,.touchhelp){display:none}
+}
+@media(max-height:480px) and (min-aspect-ratio:1/1){
+  #people{display:flex;overflow:auto hidden;touch-action:pan-x;scrollbar-width:none}
+  #people button{flex:0 0 58px;font-size:11.5px}
+  #cast .eyebrow{margin:0}#cast h2{font-size:28px}
+}
+/* On an upright phone the figure stands between the name and a strip of faces. */
+@media(max-width:760px) and (orientation:portrait){
+  #cast{left:0;right:0;top:0;bottom:var(--menu,130px);width:auto;max-height:none;justify-content:space-between;gap:0}
+  #cast::before{inset:0 0 auto;width:auto;height:190px;background:linear-gradient(rgba(13,15,16,.72),rgba(13,15,16,.4) 55%,transparent)}
+  #cast .you{padding:max(18px,env(safe-area-inset-top)) 5vw 0;display:grid;grid-template-columns:1fr auto;align-items:end;gap:0 12px}
+  #cast .eyebrow{margin:0;grid-column:1/-1}
+  #cast h2{font-size:38px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.15;margin-top:.05em}
+  #you-about{grid-column:1/-1;margin-top:.35em;font-size:13px}
+  .acts{grid-column:2;grid-row:2;margin:0;gap:6px;flex-wrap:nowrap;padding-bottom:5px}
+  .acts button{font-size:13px;padding:0 .85em 0 .7em}
+  #share{font-size:0;gap:0;padding:0;width:40px;border-radius:20px}
+  #people{display:flex;overflow:auto hidden;touch-action:pan-x;padding:8px 5vw 10px;margin:0;gap:10px;scrollbar-width:none;scroll-padding:0 5vw}
+  #people button{flex:0 0 62px;font-size:12px}
+  .staged #menu{padding-top:20px;background:linear-gradient(transparent,rgba(10,12,14,.62) 30%,rgba(10,12,14,.8))}
+  .staged #menu::before{content:"";position:absolute;inset:-110px 0 auto;height:131px;background:linear-gradient(transparent,rgba(10,12,14,.55));z-index:-1}
+  .staged :is(.help,.touchhelp){display:none}
+  /* Only the face, so that the row of buttons fits. */
+  #who{min-height:3.1em;padding:0 .35em}
+  #who span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .staged:not(.editing) #note{top:calc(max(18px,env(safe-area-inset-top)) + 84px)}
+}

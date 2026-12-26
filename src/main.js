@@ -1,4 +1,4 @@
-import {prepareWalk,drainQueue} from './preload.js'
+import {prepareWalk,drainQueue,warmFigure} from './preload.js'
 import {sensors} from './sensors.js'
 import * as T from 'three'
 import {cameraPass} from './camera.js'
@@ -12,6 +12,10 @@ import {Walker,ground,human,hit,seekDoors} from './navigation.js'
 import {setupLighting} from './lighting/index.js'
 import {installReflections} from './mirrors.js'
 import {suiteTV} from './play/tv.js'
+import {people} from './people/index.js'
+import {Stoop,tempo} from './people/motion/stoop.js'
+import {createStudio} from './people/studio/index.js'
+import {site} from './site.js'
 import poses from './poses.json'
 import posesB from './posesB.json'
 
@@ -68,12 +72,13 @@ async function start(){
   addEventListener('resize',resize)
   const errors=[]
   const mapsReady=new Promise(resolve=>{T.DefaultLoadingManager.onLoad=resolve;T.DefaultLoadingManager.onError=url=>errors.push(url)})
-  const filmMap=new T.TextureLoader().loadAsync('/surfaces/glazing.webp')
+  const filmMap=new T.TextureLoader().loadAsync(site+'surfaces/glazing.webp')
   const world=buildWorld({shell}),scene=world.scene
   const cuts=wallCuts(scene)
   const life=shell?null:await populate(world)
   const arms=life&&cradle(life,world)
   const walker=new Walker(world)
+  walker.calm=reduced
   walker.camera(cam)
   if(!scene.background)scene.background=new T.Color(0xb0c8de)
   const zone=inspect&&query.has('bin')?T.MathUtils.clamp(Number(query.get('bin'))||4,1,20):undefined
@@ -96,26 +101,55 @@ async function start(){
   if(life){life.visible=query.get('life')!=='0';life.update(0,cam.position)}
   const keys=new Set()
   const touch={s:0,f:0},fingers=new Map()
-  let subject=null,free=false,crouch=0,guide=null,blockedUntil=0
-  const tv=shell?null:suiteTV({world,renderer,cam,keys,reduced,onLeave:leaveTV})
+  let subject=null,free=false,landing=0,guide=null,blockedUntil=0
+  // Going down to Poppy, and up again with her.
+  const stoop=new Stoop(world,walker)
+  const tv=shell?null:suiteTV({world,renderer,cam,keys,reduced,onLeave:leaveTV,stand:()=>walker.camera(cam),
+    walker,light:lighting.light,body:()=>crew?.motion?.body})
+  // The visitor's own body. ?visitor=0 leaves only the camera.
+  const crew=shell||query.get('visitor')==='0'?null:await people({world,lighting,cam,walker,life,tv,reduced,query,warm:figure=>warmFigure({renderer,scene,cam,figure})})
+  // The start menu shows that person in the suite, and lets them be changed.
+  const studio=crew&&createStudio({world,cam,renderer,lighting,crew,reduced,query,resize,redraw(){dirty=3},
+    ready:()=>state.ready&&!state.walking,draw:()=>render(0),
+    // Leave a saved view, whose lens and door positions belong to it.
+    settle(){lens(false);free=false;state.selected=null;$('shots').value='';$('picklabel').textContent='Views'}})
   addEventListener('pagehide',e=>{if(e.persisted)tv?.reset();else tv?.dispose()})
+  // What the visitor stands or sits on, for the shade they cast.
+  function support(){
+    const eye=cam.position.y
+    if(free||!state.walking&&!tv?.active){
+      const h=ground(world.floors,cam.position.x,eye-human.eye,cam.position.z,.78)
+      return Number.isFinite(h)?h:eye-human.eye
+    }
+    const lowered=walker.eye-eye+walker.viewY
+    return tv?.active?T.MathUtils.lerp(walker.viewY,Math.max(walker.viewY,eye-.72),T.MathUtils.smoothstep(lowered,.1,.4)):walker.viewY
+  }
   function render(dt){
     cam.updateMatrixWorld()
-    arms?.update(cam)
+    arms?.update()
+    life?.adapt(film.uniforms.exposure.value)
     if(!state.walking&&state.ready){
       $('lounge').disabled=!tv||life.cat.held
       $('residents').disabled=!life||life.cat.held
+      $('who').disabled=!!life?.cat.held
     }
     world.daylight?.update(cam.position.x,dt)
+    if(studio?.on)studio.update(dt??0)
+    else{
+      crew?.update(dt??0,{walking:state.walking,free,stoop,floor:support()})
+      lighting.visitor(cam.position,cam.rotation.y,support())
+    }
     lighting.update()
     drawing.update(cam,disableCull)
-    if(!disableReflect)drawInfo.reflectPasses=reflect(renderer,scene,cam,drawing,disableCull)
-    film.render(scene,cam,drawInfo,dt)
+    if(!disableReflect)drawInfo.reflectPasses=reflect(renderer,scene,cam,drawing,disableCull,studio?.on?null:crew?.seen)
+    film.render(scene,cam,drawInfo,dt,tv?.foreground())
     tv?.overlay(dt??0)
+    studio?.drawn()
     state.frame++
   }
   function pose(which,draw=true){
-    tv?.putDown();crouch=0;guide=null
+    studio?.leave()
+    tv?.putDown();stoop.clear();guide=null
     if(which==='poppy'&&life){
       lens(false)
       cam.position.set(5.19,.46,2.5)
@@ -149,13 +183,16 @@ async function start(){
     if(draw)render()
   }
   function reset(){
-    tv?.reset();crouch=0;guide=null
+    tv?.reset();stoop.clear();guide=null
     lens(false)
     walker.reset();walker.camera(cam);keys.clear();slidesAt(false)
     life?.reset();life?.update(0,cam.position)
     $('hint').hidden=$('carry').hidden=true;subject=null
     sensorsInUse.reset()
     state.selected=null;free=false;$('shots').value='';$('picklabel').textContent='Views'
+    if(!state.walking&&!state.clean)studio?.enter()
+    // Back at the landing in one jump, so the exposure jumps with it.
+    if(state.walking)render()
     dirty=3
   }
   function settle(){
@@ -163,17 +200,18 @@ async function start(){
     if(!free)return
     if(state.selected==='poppy'){
       walker.place({x:cam.position.x,y:0,z:cam.position.z,yaw:cam.rotation.y,pitch:cam.rotation.x})
-      crouch=human.eye-cam.position.y
+      stoop.kneel(walker.eye-cam.position.y)
       free=false
       return
     }
     const [x,y,z]=cam.position.toArray()
     // The phone sometimes leans over a table or bed. Start walking from the
     // nearest unobstructed spot on the same floor, before returning to the walking camera.
+    // Some views were filmed crouching, with the floor much closer to the lens.
     let found=false
-    for(let k=0;k<=32&&!found;k++)for(let i=0;i<(k?28:1);i++){
+    for(const eye of [human.eye,.7])for(let k=0;k<=32&&!found;k++)for(let i=0;i<(k?28:1);i++){
       const a=x+.035*k*Math.cos(i*Math.PI/14),b=z+.035*k*Math.sin(i*Math.PI/14)
-      const h=ground(world.floors,a,y-human.eye,b,.78)
+      const h=ground(world.floors,a,y-eye,b,.78)
       if(!Number.isFinite(h)||hit(world,a,h,b))continue
       walker.place({x:a,y:h,z:b,yaw:cam.rotation.y,pitch:cam.rotation.x})
       found=true;break
@@ -188,12 +226,18 @@ async function start(){
   }
   function enter(capture=true){
     if(!state.ready||state.walking)return
+    if(studio?.on){
+      studio.leave();walker.eye=walker.tall;walker.camera(cam)
+      // A cut from the suite to the landing, so the exposure is right at once.
+      render()
+    }
     settle();state.clean=false
     document.body.classList.remove('clean')
     document.body.classList.add('walking')
     $('menu').inert=true
     view.focus({preventScroll:true})
     state.walking=true
+    tv?.listen()
     tv?.pause(false)
     if(capture)captureMouse()
   }
@@ -201,12 +245,14 @@ async function start(){
     if(!target||life?.cat.held)return
     fingers.clear();touch.s=touch.f=0
     $('hint').hidden=$('carry').hidden=true;subject=null;guide=null
-    walker.vx=walker.vz=walker.step=0
+    walker.halt()
     tv.pickup(target)
     if(document.pointerLockElement===view)document.exitPointerLock()
   }
+  // The view belongs to the visitor again as soon as they start to stand.
+  function seated(){return !!tv?.active&&!tv.leaving}
   function leaveTV(){
-    tv.putDown()
+    tv.putDown(false)
     view.focus({preventScroll:true})
     captureMouse()
   }
@@ -219,20 +265,30 @@ async function start(){
     if(!state.walking||tv?.active||!life?.visible)return
     const cat=life.cat
     if(cat.held){
-      const landing=catLanding(world,walker)
-      if(!landing){blockedUntil=performance.now()+1600;return}
-      cat.place(landing.point,landing.turn)
-      const dx=landing.point.x-walker.x,dz=landing.point.z-walker.z
-      guide={yaw:landing.turn,pitch:-Math.atan2(human.eye-.2,Math.hypot(dx,dz))}
+      const spot=catLanding(world,walker)
+      if(!spot){blockedUntil=performance.now()+1600;return}
+      cat.place(spot.point,spot.turn,reduced?1:tempo.lower)
+      landing=spot.point.y
+      stoop.aim(spot.point)
+      const dx=spot.point.x-walker.x,dz=spot.point.z-walker.z
+      guide={yaw:spot.turn,pitch:-Math.atan2(walker.eye-.2,Math.hypot(dx,dz)),at:spot.point}
     }else{
       if(!cat.inReach(cam))return
-      cat.pickup()
-      guide={yaw:walker.yaw,pitch:-.12}
+      cat.pickup(reduced?1:tempo.lift)
+      stoop.aim(cat.root.position)
+      guide={yaw:walker.yaw,pitch:-.12,at:cat.root.position}
     }
     guide.startPitch=walker.pitch;guide.startYaw=walker.yaw;guide.age=0
     blockedUntil=0
     subject=null
     interaction()
+  }
+  function pet(){
+    const {cat}=life
+    cat.pet()
+    if(reduced||cat.held)return
+    if(!stoop.down)guide={pet:true,at:cat.root.position,startPitch:walker.pitch,startYaw:walker.yaw}
+    stoop.pet(cat.root.position,1.24)
   }
   function look(dx,dy){
     if(dx||dy)guide=null
@@ -242,7 +298,7 @@ async function start(){
     if(!state.walking||tv?.active)return
     const item=focus()
     if(!item)return
-    if(item===life?.cat)item.pet()
+    if(item===life?.cat)pet()
     else if(item.point)useTV(item)
     else walker.use(item)
   }
@@ -261,12 +317,13 @@ async function start(){
   document.addEventListener('pointerlockchange',()=>{
     const had=state.locked
     state.locked=document.pointerLockElement===view
-    if(!state.locked&&had&&!tv?.active)pause()
+    if(!state.locked&&had&&!seated())pause()
   })
   $('enter').addEventListener('click',()=>enter())
   $('lounge').addEventListener('click',()=>{
     if(life?.cat.held)return
-    lens(false);free=false;crouch=0
+    studio?.leave()
+    lens(false);free=false;stoop.clear()
     walker.place({x:4.52,y:0,z:3.93,yaw:-Math.PI/2,pitch:-.58})
     walker.camera(cam)
     enter(false)
@@ -300,17 +357,17 @@ async function start(){
   $('hint').addEventListener('click',use)
   $('carry').addEventListener('click',carry)
   view.addEventListener('mousedown',e=>{
-    if(e.button!==0)return
+    if(e.button!==0||studio?.on)return
     if(!state.walking)enter()
     else if(state.locked)use()
   })
   document.addEventListener('mousemove',e=>{
-    if(!state.walking||tv?.active||(!state.locked&&!(e.buttons&1)))return
+    if(!state.walking||seated()||(!state.locked&&!(e.buttons&1)))return
     if(Math.abs(e.movementX)>600||Math.abs(e.movementY)>600)return
     look(e.movementX*.0021,e.movementY*.0021)
   })
   view.addEventListener('pointerdown',e=>{
-    if(e.pointerType==='mouse'||!state.walking||tv?.active)return
+    if(e.pointerType==='mouse'||!state.walking||seated())return
     view.setPointerCapture(e.pointerId)
     fingers.set(e.pointerId,{x:e.clientX,y:e.clientY,left:e.clientX<innerWidth*.43})
   })
@@ -367,7 +424,7 @@ async function start(){
   }
   function position(){return {x:walker.x,y:walker.y,z:walker.z,yaw:walker.yaw,pitch:walker.pitch,distance:walker.distance,focus:walker.focus()?.id,doors:Object.fromEntries(world.doors.map(d=>[d.id,d.fraction]))}}
   if(inspect){
-    window.h206={sensors:sensorsInUse,film,drawing,drawInfo,life,tv,renderer,world,cam,walker,pose,render,position,state,poses,posesB,lighting,reset,enter,pause,settle,
+    window.h206={crew,studio,sensors:sensorsInUse,film,drawing,drawInfo,life,tv,renderer,world,cam,walker,pose,render,position,state,poses,posesB,lighting,reset,enter,pause,settle,
       ground:(x,y,z)=>ground(world.floors,x,y,z,.76),canStand:(x,y,z)=>!hit(world,x,y,z),
       setIndirect(v){setBounce(v);render()},
       doors(ids){seekDoors(world,ids);render()},
@@ -375,8 +432,9 @@ async function start(){
       draw(){walker.camera(cam);render()}}
   }
   const warm=!preview&&!query.has('cold')
-  if(warm)await prepareWalk({renderer,cam,scene,lighting,drawing,reflect: disableReflect?()=>0:reflect,film})
+  if(warm)await prepareWalk({renderer,cam,scene,lighting,drawing,reflect: disableReflect?()=>0:reflect,film,tv,crew})
   if(query.has('view'))pose(query.get('view'),false)
+  else if(!state.clean&&!preview)studio?.enter()
   if(life)$('residents').setAttribute('aria-pressed',String(life.visible))
   if(query.get('bounce')==='0')setBounce(false)
   render()
@@ -405,29 +463,50 @@ async function start(){
       const controls=inspect&&state.pilot?state.pilot(dt,t):null
       walker.tick(dt,controls?.[0]??(touch.f+pressed('KeyW')-pressed('KeyS')),
         controls?.[1]??(touch.s+pressed('KeyD')-pressed('KeyA')),keys.has('ShiftLeft')?.74:human.pace)
+      const before=stoop.down
+      if(!reduced)stoop.update(dt,life?.cat,landing)
+      // Rising from the floor tips the gaze to stay on what was in front.
+      if(stoop.knelt&&!guide&&stoop.down<before)walker.pitch=Math.max(-1.51,walker.pitch-.61*(before-stoop.down))
       // Follow the lift or landing unless the visitor is already looking around.
-      if(guide){
-        guide.age+=dt
-        const k=reduced?1:life.cat.held?T.MathUtils.smoothstep(guide.age,.19,.68):T.MathUtils.smoothstep(guide.age,0,.55)
-        walker.pitch=T.MathUtils.lerp(guide.startPitch,guide.pitch,k)
+      if(guide?.pet){
+        // Eyes on her while a hand goes out, and back up with the head.
+        const {deep}=stoop,k=deep?Math.min(1,stoop.down/deep):0,at=guide.at
+        const ahead=Math.hypot(at.x-walker.x-stoop.x,at.z-walker.z-stoop.z)
+        walker.pitch=T.MathUtils.lerp(guide.startPitch,-Math.atan2(walker.viewY+walker.eye-stoop.down-at.y-.24,ahead),k)
+        if(!stoop.petting)guide=null
+      }else if(guide){
+        const held=life.cat.held,age=guide.age+=dt*(reduced?1:held?tempo.lift:tempo.lower)
+        const k=reduced?1:held?T.MathUtils.smoothstep(age,.42,1.04):T.MathUtils.smoothstep(age,0,.55)
+        // Keep her in view from the lowered eye until she's in both hands.
+        let from=guide.startPitch,to=guide.pitch
+        if(!reduced){
+          const down=walker.viewY+walker.eye-stoop.down-guide.at.y-.2
+          const toward=-Math.atan2(down,Math.hypot(guide.at.x-walker.x-stoop.x,guide.at.z-walker.z-stoop.z))+.09
+          if(held)from=T.MathUtils.lerp(from,toward,T.MathUtils.smoothstep(age,0,.4))
+          else to=toward
+        }
+        walker.pitch=T.MathUtils.lerp(from,to,k)
         walker.yaw=T.MathUtils.lerp(guide.startYaw,guide.yaw,k)
-        if(guide.age>.74)guide=null
+        if(age>(held&&!reduced?1.05:.74)&&(held||reduced||stoop.down<.02))guide=null
       }
       walker.camera(cam,reduced?0:1)
-      if(crouch>0){
-        if(walker.distance>0||walker.y!==0||life?.cat.held||guide){
-          const rise=Math.min(crouch,reduced?crouch:dt*1.9)
-          crouch-=rise
-          if(!life?.cat.held&&!guide)walker.pitch=Math.max(-1.51,walker.pitch-.61*rise)
+      if(stoop.down>0){
+        if(reduced&&(walker.distance>0||walker.y!==0||life?.cat.held||guide)){
+          if(!life?.cat.held&&!guide)walker.pitch=Math.max(-1.51,walker.pitch-.61*stoop.down)
+          stoop.clear()
         }
-        cam.position.y-=crouch
+        cam.position.x+=stoop.x;cam.position.y-=stoop.down;cam.position.z+=stoop.z
         cam.updateMatrixWorld()
       }
       tv?.update(dt)
       if(walker.y===0&&walker.x<4.4&&walker.z>3.1)slidesAt(true)
       sensorsInUse.update(cam.position,dt)
-      arms?.hold(cam,walker)
+      arms?.hold(cam,walker,dt,crew?.motion?.body?.rig.arm,stoop.down)
       life?.update(dt,cam.position);interaction();render(dt)
+    }else if(studio?.on&&(!studio.still||dirty>0)){
+      sensorsInUse.update(cam.position,dt)
+      life?.update(reduced?0:dt,cam.position)
+      render(dt);dirty=Math.max(0,dirty-1)
     }else if(dirty>0){render();dirty--}
     requestAnimationFrame(frame)
   }

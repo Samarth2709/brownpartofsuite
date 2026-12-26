@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { areaFunctions, bands, movingGrid, nearSweeps, virtualSources } from './area.js'
+import { areaFunctions, bands, movingGrid, nearSweeps, offsets, virtualSources } from './area.js'
 import { hiddenBox } from './occluders.js'
 import { sunDir } from './scene.js'
 
@@ -223,6 +223,7 @@ export function shadowCache(renderer, draws, moving, sources, options, planes=[]
   return {
     stats, first,
     uniforms: {
+      hDisk: {value: disk}, hEmitDisk: {value: offsets.flat()},
       hDepth: {value: atlas.texture}, hSun: {value: sun.texture},
       hCompact: {value: new T.Vector2(large,small)},
       hTile: {value: new T.Vector4(cols, rows, tile, halfWidth)},
@@ -252,6 +253,23 @@ export function shadowCache(renderer, draws, moving, sources, options, planes=[]
   }
 }
 
+// Offsets for the shadow filter: a centre, a coarse ring to find blockers, then
+// a finer spread. Uploaded once. Written into the shader as a constant table,
+// every pixel would copy it to slow memory first.
+const disk = [
+  0.0000000,0.0000000, 0.2701849,0.1714646, -0.1714646,0.2701849, -0.2701849,-0.1714646,
+  0.1714646,-0.2701849, 0.6159785,0.5784423, 0.0265421,0.8445830, -0.5784423,0.6159785,
+  -0.8445830,0.0265421, -0.6159785,-0.5784423, -0.0265421,-0.8445830, 0.5784423,-0.6159785,
+  0.8445830,-0.0265421, 0.5088152,0.1653241, 0.1112328,0.5233090, -0.3975825,0.3579849,
+  -0.5088152,-0.1653241, -0.1112328,-0.5233090, 0.3975825,-0.3579849, 0.6711947,0.2464197,
+  0.3557695,0.6202041, -0.1261243,0.7037881, -0.5490031,0.4580618, -0.7149972,-0.0019967,
+  -0.5464362,-0.4611209, -0.1221916,-0.7044815, 0.3592278,-0.6182074, 0.6725605,-0.2426672,
+  0.7769356,0.5570521, 0.4290673,0.8543051, -0.0170952,0.9558471, -0.4593413,0.8384161,
+  -0.7963579,0.5289140, -0.9509385,0.0982441, -0.8876706,-0.3549323, -0.6210480,-0.7267980,
+  -0.2121508,-0.9321631, 0.2453476,-0.9239808, 0.6466398,-0.7041257, 0.8997946,-0.3229638,
+  0.9468173,0.1321852
+]
+
 export const shadowFunctions = /* glsl */`
 uniform sampler2D hDepth, hSun;
 uniform mat4 hSunMatrix;
@@ -259,49 +277,7 @@ uniform vec2 hSunExtent;
 uniform vec4 hTile;
 uniform vec2 hCompact;
 
-const vec2 disk[41] = vec2[41](
-  vec2(0.0000000,0.0000000),
-  vec2(0.2701849,0.1714646),
-  vec2(-0.1714646,0.2701849),
-  vec2(-0.2701849,-0.1714646),
-  vec2(0.1714646,-0.2701849),
-  vec2(0.6159785,0.5784423),
-  vec2(0.0265421,0.8445830),
-  vec2(-0.5784423,0.6159785),
-  vec2(-0.8445830,0.0265421),
-  vec2(-0.6159785,-0.5784423),
-  vec2(-0.0265421,-0.8445830),
-  vec2(0.5784423,-0.6159785),
-  vec2(0.8445830,-0.0265421),
-  vec2(0.5088152,0.1653241),
-  vec2(0.1112328,0.5233090),
-  vec2(-0.3975825,0.3579849),
-  vec2(-0.5088152,-0.1653241),
-  vec2(-0.1112328,-0.5233090),
-  vec2(0.3975825,-0.3579849),
-  vec2(0.6711947,0.2464197),
-  vec2(0.3557695,0.6202041),
-  vec2(-0.1261243,0.7037881),
-  vec2(-0.5490031,0.4580618),
-  vec2(-0.7149972,-0.0019967),
-  vec2(-0.5464362,-0.4611209),
-  vec2(-0.1221916,-0.7044815),
-  vec2(0.3592278,-0.6182074),
-  vec2(0.6725605,-0.2426672),
-  vec2(0.7769356,0.5570521),
-  vec2(0.4290673,0.8543051),
-  vec2(-0.0170952,0.9558471),
-  vec2(-0.4593413,0.8384161),
-  vec2(-0.7963579,0.5289140),
-  vec2(-0.9509385,0.0982441),
-  vec2(-0.8876706,-0.3549323),
-  vec2(-0.6210480,-0.7267980),
-  vec2(-0.2121508,-0.9321631),
-  vec2(0.2453476,-0.9239808),
-  vec2(0.6466398,-0.7041257),
-  vec2(0.8997946,-0.3229638),
-  vec2(0.9468173,0.1321852)
-);
+uniform vec2 hDisk[41];
 mat2 hRotation() {
   float a = 1.36 * fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))));
   return mat2(cos(a), sin(a), -sin(a), cos(a));
@@ -311,7 +287,7 @@ float sunVisibility(vec3 p, vec3 n, mat2 spin) {
   float receiver = .01 + q.z * hSunExtent.x;
   float visible = 0.;
   for (int i = 0; i < 13; i++) {
-    float z = textureLod(hSun, q.xy + spin * disk[i] * (3./hSunExtent.y), 0.).r;
+    float z = textureLod(hSun, q.xy + spin * hDisk[i] * (3./hSunExtent.y), 0.).r;
     visible += (z <= .0 || z > receiver - .025) ? (1./13.) : .0;
   }
   return visible;
@@ -374,7 +350,7 @@ float pointVisibility(int id, vec3 d, vec3 n, float emitter, mat2 spin, bool doo
   spin=ellipse*spin;
   float search=clamp(1.85*emitter/max(q.z,.12),1.6*px,limit);
   for (int i=0; i<13; i++) {
-    vec2 samplePx = floor(center + spin * disk[i] * (search / px)) + .5;
+    vec2 samplePx = floor(center + spin * hDisk[i] * (search / px)) + .5;
     vec2 depths = textureLod(hDepth, (tile + samplePx/hTile.z) / hTile.xy, 0.).rg;
     float z = doorsOnly ? depths.g : depths.r;
     vec2 ray = (samplePx - .5*size) * px;
@@ -386,7 +362,7 @@ float pointVisibility(int id, vec3 d, vec3 n, float emitter, mat2 spin, bool doo
       float projected = emitter * (1. / z - 1. / ref);
       reach = max(reach, projected);
       float t=min(search,projected);
-      float w=1.-.888*dot(disk[i],disk[i]);
+      float w=1.-.888*dot(hDisk[i],hDisk[i]);
       total+=w*t*t;
       weight+=w;
       count++;
@@ -401,7 +377,7 @@ float pointVisibility(int id, vec3 d, vec3 n, float emitter, mat2 spin, bool doo
   // noise field that sparkles when the eye moves.
   float visible = 0.;
   for (int i=0; i<41; i++) {
-    vec2 samplePx = floor(center + spin * disk[i] * radiusPx) + .5;
+    vec2 samplePx = floor(center + spin * hDisk[i] * radiusPx) + .5;
     vec2 depths = textureLod(hDepth, (tile + samplePx/hTile.z) / hTile.xy, 0.).rg;
     float z = doorsOnly ? depths.g : depths.r;
     vec2 ray = (samplePx - .5*size) * px;

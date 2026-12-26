@@ -1,3 +1,4 @@
+// Hands drawn on their own, for when the visitor has no body to lend theirs.
 // Everything in this pass is in the pad's coordinate system. The local +Z
 // axis runs toward the player, +Y out of the face buttons. Hand dimensions
 // below are millimetres, converted at the common grip.
@@ -149,10 +150,14 @@ function hand(parent,side,skin,knit){
   sleeve.frustumCulled=false
   const elbow=new T.Vector3(),end=new T.Vector3(264,-77,205)
   return {thumb,index,
-    reach(t,grip,inverse){
-      const open=1-ease(t,0,.19)
-      g.position.set(52*side*open,16*open,52*open)
-      if(t===1){sleeve.morphTargetInfluences.fill(0);return}
+    // Come up from below the view, then close onto the shell from outside.
+    reach(t,close,grip,inverse){
+      const far=1-ease(close,0,.86),open=1-ease(close,.5,1)
+      g.position.set(side*.05,-.36,.2).multiplyScalar(1000*far).applyQuaternion(inverse)
+      g.position.x+=46*side*open
+      g.position.y+=9*open
+      g.position.z+=27*open
+      if(t===1&&close===1){sleeve.morphTargetInfluences.fill(0);return}
       elbow.set(side*.29,-.35,.27).sub(grip.position).applyQuaternion(inverse)
       elbow.multiplyScalar(1000).sub(g.position)
       elbow.x*=side
@@ -162,7 +167,7 @@ function hand(parent,side,skin,knit){
 
 // The original meshes also furnish the lounge. Work on independent copies
 // so moving the left stick cannot move the controllers still on the sofa.
-function heldPad(parent){
+export function heldPad(parent){
   const controller=pad(parent,0,0,0,0)
   const sticks=[]
   for(const part of controller.children){
@@ -195,12 +200,30 @@ function heldPad(parent){
   return sticks
 }
 
+// Keys and buttons as thumbs and fingers feel them, eased from 0 to 1.
+export function createInputs(){
+  const now={steer:0,gas:0,brake:0,slide:0,boost:0}
+  return {now,
+    settle(){for(const k in now)now[k]=0},
+    update(dt,keys){
+      const down=(a,b)=>Number(keys.has(a)||keys.has(b))
+      const damp=(k,target,rate=17)=>{now[k]=T.MathUtils.damp(now[k],target,rate,dt)}
+      damp('steer',down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'))
+      damp('gas',down('KeyW','ArrowUp'))
+      damp('brake',down('KeyS','ArrowDown'))
+      damp('slide',Number(keys.has('Space')),26)
+      damp('boost',down('ShiftLeft','ShiftRight'),23)
+      return now
+    }}
+}
+
 export function createHands(){
   const scene=new T.Scene()
   const camera=new T.PerspectiveCamera(49,1,.025,6)
   camera.position.z=.55
   const grip=group(scene,'Controller in hand')
   const sticks=heldPad(grip)
+  const shell=grip.children[0].children
   const model=group(grip,'Hands and sleeves')
   model.scale.setScalar(.001)
   const skin=new T.MeshStandardMaterial({vertexColors:true,roughness:.63})
@@ -225,37 +248,48 @@ export function createHands(){
   // cameras then move independently as the visitor settles into the sofa.
   const start=new T.Vector3(),rotation=new T.Quaternion(),target=new T.Quaternion(),inverse=new T.Quaternion()
   const pose=new T.Matrix4(),scale=new T.Vector3()
-  let lens=0,progress=0,aspect=0,time=0,steer=0,gas=0,brake=0,slide=0,boost=0
+  const inputs=createInputs()
+  let lens=0,near=false,progress=0,view=0,aspect=0,time=0
+  // Hold the pad's place in the room while the eye moves over it.
+  function follow(eye,object){
+    object.updateWorldMatrix(true,false)
+    eye.updateMatrixWorld()
+    pose.multiplyMatrices(eye.matrixWorldInverse,object.matrixWorld)
+    pose.decompose(start,rotation,scale)
+    lens=1/eye.projectionMatrix.elements[5]
+    start.z+=camera.position.z
+  }
   return {
+    follow,
+    get near(){return near},
+    // Decide whether the hand can be seen meeting the pad from this eye.
     reach(eye,object){
-      object.updateWorldMatrix(true,false)
-      eye.updateMatrixWorld()
-      pose.multiplyMatrices(eye.matrixWorldInverse,object.matrixWorld)
-      pose.decompose(start,rotation,scale)
-      const projected=start.clone().applyMatrix4(eye.projectionMatrix)
-      lens=start.z<-.35&&abs(projected.x)<1.1&&abs(projected.y)<1.17?1/eye.projectionMatrix.elements[5]:0
-      start.z+=camera.position.z
-      steer=gas=brake=slide=boost=0
+      follow(eye,object)
+      const z=start.z-camera.position.z
+      const projected=start.clone().setZ(z).applyMatrix4(eye.projectionMatrix)
+      near=z<-.35&&abs(projected.x)<1.1&&abs(projected.y)<1.17
     },
-    render(renderer,dt=0,keys,amount,ratio){
-      if(amount<=0)return
-      const take=lens?amount:1
-      if(ratio!==aspect||progress!==take){
+    settle(){inputs.settle()},
+    // `close` brings the fingers to the shell. `resting` leaves the real pad
+    // in view and only uses this copy to hide the fingers behind it.
+    render(renderer,dt=0,keys,amount,ratio,close=1,resting=false){
+      if(near?close<=0:amount<=0)return
+      const take=near?amount:1
+      for(const part of shell){
+        part.material.colorWrite=!resting
+        part.renderOrder=resting?-1:0
+      }
+      if(ratio!==aspect||progress!==take||view!==lens){
         aspect=ratio
         progress=take
+        view=lens
         // Offset the lens instead of rotating the arms away from the
         // camera. Widen it on narrow displays to keep both hands in shot.
         camera.fov=2*Math.atan(T.MathUtils.lerp(lens,.456*Math.max(1,.78/aspect),take))*180/Math.PI
         camera.setViewOffset(aspect,1,0,-.429*take,aspect,1)
       }
       time+=dt
-      const down=(a,b)=>Number(keys.has(a)||keys.has(b))
-      const damp=(x,target,rate=17)=>T.MathUtils.damp(x,target,rate,dt)
-      steer=damp(steer,down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'))
-      gas=damp(gas,down('KeyW','ArrowUp'))
-      brake=damp(brake,down('KeyS','ArrowDown'))
-      slide=damp(slide,Number(keys.has('Space')),26)
-      boost=damp(boost,down('ShiftLeft','ShiftRight'),23)
+      const {steer,gas,brake,slide,boost}=inputs.update(dt,keys)
       left.thumb[0]=steer
       for(const stick of sticks)stick[0]=steer
       left.thumb[1]=.24*(brake-gas)
@@ -264,7 +298,7 @@ export function createHands(){
       right.thumb[0]=boost-.17*slide
       right.thumb[1]=.8*slide-.85*boost
       right.thumb[2]=slide+.48*boost
-      const lift=lens?0:1-amount
+      const lift=near?0:1-amount
       grip.position.set(.018*lift+.003*steer+.0011*sin(time*1.2),-.153*lift+.0015*sin(time*1.9),-.06*lift)
       grip.rotation.set(.737-.37*lift+.032*(gas-brake)+.012*sin(time*1.45),
         -.24*lift-.07*steer,.17*lift-.099*steer+.005*sin(time*1.38),'ZXY')
@@ -274,8 +308,8 @@ export function createHands(){
         grip.quaternion.slerpQuaternions(rotation,target,take)
       }
       inverse.copy(grip.quaternion).invert()
-      left.reach(take,grip,inverse)
-      right.reach(take,grip,inverse)
+      left.reach(take,near?close:1,grip,inverse)
+      right.reach(take,near?close:1,grip,inverse)
       strip.color.setHex(boost>.45?0x9dffbb:slide>.45?0xffac63:0x6ccfff)
       const clear=renderer.autoClear
       renderer.autoClear=false

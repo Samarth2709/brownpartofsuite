@@ -4,8 +4,8 @@ import { pi, disc } from '../common/forms.js'
 
 const { sin, cos, abs, exp, min, hypot } = Math
 const bell = (x, w) => exp(-(x*x)/(w*w))
-const cloth = mat('navy',{color:0x304461,roughness:.96,vertexColors:true})
-const frame = mat('navy',{color:0x293953,roughness:.94})
+const cloth = mat('navy',{color:0x394d66,roughness:.96,vertexColors:true})
+const frame = mat('navy',{color:0x314259,roughness:.94})
 const lacquer = mat('maple',{color:0xdbb27e,roughness:.156,vertexColors:true})
 const legWood = mat('oak',{color:0xcc9154,roughness:.35})
 
@@ -131,20 +131,21 @@ function cover(width, depth, radius, nx, nz, arcs, profile, shape, fabricOffset=
 }
 
 // Inset, height, fraction of crown displacement, and relative yarn tone.
-// The bottom bead flattens onto the deck. The drawn-in top seam and the
-// cord above it follow the same compressed edge as the centre of the pad.
+// The bottom bead flattens onto the deck. Years of sitting have rolled the
+// front edge over, so the seam is drawn into the curve and the foam rounds
+// away from it. At 0:56 there is no square corner left on any of the six.
 const seatEdge=[
-  [.025,.309],[.012,.310],[.005,.314],[.002,.324,.08],
-  [.0005,.345,.24],[0,.393,.55],[.0012,.428,.89],
-  [.0032,.439,1],[.0045,.442,1,.83],[.0035,.444,1,.99],
-  [.0045,.446,1,1.05],[.008,.450,1],[.016,.454,1],[.028,.4555,1]
+  [.026,.309],[.013,.310],[.006,.314],[.0026,.323,.06],
+  [.0005,.342,.2],[0,.372,.42],[.0006,.398,.62],[.003,.414,.78],
+  [.0066,.4258,.88],[.0087,.4302,.9,.86],[.0092,.4322,.91,.97],[.0108,.4358,.93,1.03],
+  [.0164,.4430,.97],[.0232,.4490,1],[.0308,.4533,1],[.0385,.4555,1]
 ]
 
 function seat(p,x,z,w,depth,seed,load) {
   const half=w/2, d=depth/2
   const throwSeat=load==='throw', gameSeat=load==='pads'
   const geometry=cover(w,depth,.041,10,9,4,seatEdge,(u,h,v,du,dv,pull,tint)=>{
-    const side=(abs(u)/(half-.013))**7
+    const side=(abs(u)/(half-.013))**5
     const end=(abs(v)/(d-.015))**5
     const front=v>0
     // The rear of the pad rolls down into the back. Keep the fleece and
@@ -159,6 +160,13 @@ function seat(p,x,z,w,depth,seed,load) {
       rise-=(load==='pillow' ? .0036 : .0052)*bell(u+.044*cos(seed),.15)*bell(v+.035,.158)
       rise+=.00125*sin(13*u+seed)*cos(v*11-seed)
     }
+    // The filling has moved forward and away from the seams. Leave the
+    // bearing areas under the throw, pillow and controllers as they were.
+    const dome=1-(u/half)**2, nose=bell(v-d+.075,load ? .07 : .15)
+    rise+=(.0085+.0022*sin(seed*2.7))*dome*nose
+    rise-=.0135*bell(abs(u)-half+.004,.075)*bell(v-d+.01,.13)*(1+.35*sin(seed*1.9+(u>0?2:0)))
+    // Between its corners the front bellies out over the deck.
+    const belly=(dv>.5 ? .0075*dome+.0016*sin(9*u+seed*2) : 0)*bell(h-.376,.042)
     // Short pulls turn up from the front corners. Their crests wander
     // sideways as the fabric passes over the cord onto the sitting face.
     const seam=bell(h-.444,.052), corner=bell(abs(u)-half+.052,.071)
@@ -170,18 +178,21 @@ function seat(p,x,z,w,depth,seed,load) {
     const roll=(ripple+tuck)*seam
     const y=h+pull*(rise+.62*ripple+tuck)
     const nap=.026*sin(phase)*corner*seam+.022*sin(13*u+seed)*cos(9*v-2*seed)
-    return [u+du*roll,y,v+dv*roll,tint*(1+nap)]
+    return [u+du*roll,y,v+dv*(roll+belly),tint*(1+nap)]
   },seed*.047)
-  mesh(p,cloth,geometry,x,0,z).name='Boxed seat · corded edge'
+  // They no longer sit in a perfect row.
+  const pad=mesh(p,cloth,geometry,x,0,z+[.003,-.004,.002,-.002,.005][seed%5])
+  pad.rotation.y=[.004,-.006,0,.005,-.004][seed%5]
+  pad.name='Boxed seat · corded edge'
 }
 
 // A single upholstered back per run. In pattern coordinates +Y points
 // towards the sitter and +Z goes down. The outside continues to the feet.
 const backEdge=[
   [.030,-.361],[.014,-.359],[.005,-.352],[.001,-.341],
-  [0,-.314,.12],[.001,-.235,.66],[.003,-.205,.94],
-  [.006,-.194,1],[.008,-.191,1,.88],[.0075,-.189,1,1.025],
-  [.011,-.184,1],[.021,-.178,1],[.036,-.175,1]
+  [0,-.314,.12],[.001,-.243,.62],[.0032,-.219,.86],
+  [.0075,-.2055,.95],[.0098,-.2015,.97,.89],[.0102,-.1995,.98,1.02],
+  [.0135,-.1935,1],[.0215,-.1845,1],[.0315,-.1785,1],[.043,-.1755,1]
 ]
 function back(p,x,z,w,yaw,seed,pads=false) {
   const geometry=cover(w,.781,.052,Math.ceil(w/.067),11,4,backEdge,(u,h,v,du,dv,pull,tint)=>{
@@ -192,7 +203,9 @@ function back(p,x,z,w,yaw,seed,pads=false) {
     const swell=(.008+.007*low-.009*end-.008*top+.074*min(v,.04))
     const press=pads ? .004*bell(u-w/3,.109)*bell(v+.018,.066) : 0
     const face=h+pull*(swell+tension+gather-press-.003*bell(v+.21,.108)*cos(10*u+seed))
-    const drift=(tension+gather)*(.36+.64*pull)
+    // The top edge dips a little between the places people lean.
+    const slack=dv<-.5 ? .0042*sin(5.3*u+seed*1.7)+.002*sin(12.7*u-seed) : 0
+    const drift=(tension+gather)*(.36+.64*pull)+slack*bell(v+.39,.12)
     return [u+du*drift,face,v+dv*drift,tint*(1+gather*15+.018*sin(17*u+seed)*low)]
   },seed*.031)
   const rest=mesh(p,cloth,geometry,x,.45,z)

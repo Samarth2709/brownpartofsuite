@@ -5,7 +5,7 @@ import {dirname,sep,join,extname} from 'node:path'
 import {fileURLToPath} from 'node:url'
 const port=Number(process.env.PORT||process.argv[2]||4206)
 let root
-try{root=realpathSync(join(dirname(fileURLToPath(import.meta.url)),'../dist'));readFileSync(join(root,'index.html'))}
+try{root=realpathSync(join(dirname(fileURLToPath(import.meta.url)),'..',process.env.DIST||'dist'));readFileSync(join(root,'index.html'))}
 catch{console.error('Build the scene with npm run build first.');process.exit(1)}
 const mime={'.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.html':'text/html','.webp':'image/webp','.jpg':'image/jpeg','.json':'application/json','.woff2':'font/woff2','.wasm':'application/wasm'}
 const server=createServer((req,res)=>{

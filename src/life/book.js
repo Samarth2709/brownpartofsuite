@@ -113,16 +113,10 @@ function spread(p){
   }).name='Springing leaves'
 }
 
-export function book(parent){
-  // Same nested pivots and XYZ order as the wrist rig. The heel of each
-  // palm is fully weighted to the forearm. The thumbs move independently
-  // of that plane, so the paper ends just inside their swept inner edge.
-  const back=group(parent,'Notebook · spine pivot',0,.704,.009)
-  const shoulders=group(back,'Notebook · shoulder pivot',0,.208,.053)
-  const arms=group(shoulders,'Notebook · forearm pivot',0,-.118,.100)
-  const wrists=group(arms,'Notebook · wrist pivot',0,.047,.130)
-  const p=group(wrists,'Pocket notebook',0,.05366,.07514)
-  p.rotation.x=-24*PI/180
+// Open on a pair of ruled pages. The origin is the middle of the cover boards,
+// +Y points out of the pages and +Z at their top. Whoever holds it moves it.
+export function notebook(parent){
+  const p=group(parent,'Pocket notebook')
   const cloth=mat('denim',{color:0x683438,roughness:.79})
   for(const s of [-1,1]){
     box(p,cloth,s*.0735,-.00052,0,.137,.0052,.227,.001,2).name='Cloth board'
@@ -130,10 +124,5 @@ export function book(parent){
   box(p,mat('denim',{color:0x52272a}),0,-.00155,0,.0126,.0075,.228,.0024,3).name='Rounded binding'
   pages(p)
   spread(p)
-  return function update(bend,yaw,pitch,elbow,wrist){
-    back.rotation.x=bend
-    shoulders.rotation.set(pitch,yaw,0)
-    arms.rotation.x=elbow
-    wrists.rotation.x=wrist
-  }
+  return p
 }

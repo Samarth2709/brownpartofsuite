@@ -19,6 +19,9 @@ export function motor(){
   air.buffer=buffer;air.loop=true
   filter.type='bandpass'
   air.connect(filter);filter.connect(tyres);air.start()
+  // Opening the audio device takes about a tenth of a second. Open it when the
+  // walk starts and leave it idle until the TV is first turned on.
+  ctx.suspend().catch(()=>{})
   function glide(param,value){param.setTargetAtTime(value,ctx.currentTime,.065)}
   return {
     enable(v){

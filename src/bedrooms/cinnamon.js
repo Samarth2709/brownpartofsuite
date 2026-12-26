@@ -124,6 +124,17 @@ export function cinnamon(x,z) {
     const d = dz*p.c - dx*p.s - p.bow*span
     h += p.h*span*span*bell(d,p.width*(.4+.6*span))
   }
+
+  // The thin shell is a size larger than its filling. At 2:57 it stands up
+  // in narrow, crisp ridges that fan from the turnover to the exposed edge.
+  const slack = ease((x-1090)/170)*ease((2290-x)/210)*ease((z-330)/190)
+  if (slack > 0) for (const [turn,run,gap,rise,shift] of [[.74,250,43,10.5,0],[.52,190,31,6.5,7.3]]) {
+    const angle = turn - .34*ease((x-1250)/760)
+    const c = Math.cos(angle), s = Math.sin(angle), sway = 26*loft(a/170+shift,b/150)
+    const line = Math.abs(loft((x*c+z*s)/run+shift,(z*c-x*s+sway)/gap))
+    const ridge = max(0,1-5*line)
+    h += slack*rise*ridge*(.55+.45*ridge)*(.75+.5*loft(b/120+shift,a/130))
+  }
   return h
 }
 

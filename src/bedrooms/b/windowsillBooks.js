@@ -246,8 +246,8 @@ function pages(p,book) {
   finish()
 }
 
-export function windowsillBooks(p) {
-  const shelf=group(p,'Books on the window ledge',4.916,1.010,1.264)
+export function windowsillBooks(p,sill) {
+  const shelf=group(p,'Books on the window ledge',4.916,sill,1.264)
   function volume(name,x,z,yaw,book) {
     const g=group(shelf,name,x-shelf.position.x,book.height*.0005,z-shelf.position.z,yaw)
     jacket(g,book)

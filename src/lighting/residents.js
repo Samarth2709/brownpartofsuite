@@ -1,14 +1,12 @@
 import * as T from 'three'
+import {figureShadows} from './figures.js'
 
-// One small atlas for the animated silhouettes. In each column the first row
-// looks up at the underside, the other rows look down from two local sources.
-// We reproject the scene onto the same support plane in the receiver shader.
-// A fragment can lie above or below that plane, e.g. on the duvet or chair.
-const slots=[
-  ['Grey and white shorthair',.776,.43],
-  ['Reader at the north chair',1.62,1.42]
-]
-const tile=256
+// One atlas for the animated silhouettes. The left column is the cat: its first
+// row looks up at the underside, the other rows look down from two local
+// sources, projected onto the plane that holds it up. A fragment can lie above
+// or below that plane, e.g. on the duvet. The rest belongs to figures.js.
+const slots=[['Grey and white shorthair',.776,.43]]
+const tile=256,across=2048,down=1024
 const vertexShader=/* glsl */`
   #include <common>
   #include <skinning_pars_vertex>
@@ -32,7 +30,7 @@ const vertexShader=/* glsl */`
       coord=.5+(d.xz*l.y-l.xz*d.y)/(max(.15,l.y-d.y)*2.48*base.w);
       depth=.88-depth;
     }
-    gl_Position=vec4((slot+coord)/vec2(1.,1.5)-1.,depth,1.);
+    gl_Position=vec4((slot+coord)/vec2(4.,2.)-1.,depth,1.);
   }
 `
 const fragmentShader=/* glsl */`
@@ -58,9 +56,8 @@ function projectCaster(parent,mesh,material){
   parent.add(proxy)
 }
 
-export function residentShadows(renderer,life,sources,camera) {
-  if(!life)return null
-  const atlas=new T.WebGLRenderTarget(2*tile,3*tile,{
+export function residentShadows(renderer,life,sources,camera,planes,circuits) {
+  const atlas=new T.WebGLRenderTarget(across,down,{
     type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter,
     depthBuffer:true,stencilBuffer:false
   })
@@ -73,7 +70,7 @@ export function residentShadows(renderer,life,sources,camera) {
   const actors=[]
   const stats={passes:0,casters:0,tiles:0}
   for(let i=0;i<slots.length;i++){
-    const [name,width,height]=slots[i],node=life.getObjectByName(name)
+    const [name,width,height]=slots[i],node=life?.getObjectByName(name)
     if(!node)continue
     const base=anchors[i],lamps=ids[i],rows=[]
     const proxies=new T.Group()
@@ -104,16 +101,17 @@ export function residentShadows(renderer,life,sources,camera) {
     })).filter(l=>l.power>.06&&l.axis.y<-.8)
     actors.push({node,width,height,base,lamps,proxies,rows,candidates})
   }
+  const figures=figureShadows(scene,sources,planes,circuits)
   const prevColor=new T.Color(),toward=new T.Vector3()
-  const uniforms={hActors:{value:anchors},hActorSources:{value:ids},hSilhouettes:{value:atlas.texture},hOccupied:{value:false}}
+  const uniforms={hActors:{value:anchors},hActorSources:{value:ids},hSilhouettes:{value:atlas.texture},hOccupied:{value:false},...figures.uniforms}
   const strongest=(a,b)=>b.energy-a.energy
   function update(){
     uniforms.hOccupied.value=false
-    if(!life.visible)return
-    life.updateMatrixWorld(true)
-    let used=0
+    let used=figures.update(camera)
+    if(life?.visible)life.updateMatrixWorld(true)
     for(const {node,width,height,base,lamps,proxies,rows,candidates} of actors){
       const p=node.position
+      if(!life.visible){base.w=0;proxies.visible=false;continue}
       const near=1-T.MathUtils.smoothstep(camera.position.distanceTo(p),6.8,8.8)
       proxies.visible=near>0&&Math.abs(camera.position.y-p.y)<3.2
       if(!proxies.visible){base.w=0;continue}
@@ -156,7 +154,8 @@ export function residentShadows(renderer,life,sources,camera) {
     stats.passes++
     stats.tiles=used
   }
-  return {uniforms,update,stats,dispose(){atlas.dispose();for(const m of materials)m.dispose()}}
+  stats.people=figures.stats
+  return {uniforms,update,stats,figures,dispose(){atlas.dispose();figures.dispose();for(const m of materials)m.dispose()}}
 }
 
 // Coverage mip levels approximate the angular extent of each lamp. The first
@@ -164,18 +163,16 @@ export function residentShadows(renderer,life,sources,camera) {
 // Sample between levels so a moving shadow has no abrupt blur transitions.
 export const residentFunctions=/* glsl */`
 #ifdef H_ACTORS
-  uniform vec4 hActors[2],hActorSources[2];
-  uniform sampler2D hSilhouettes;
-  uniform bool hOccupied;
+  uniform vec4 hActors[1],hActorSources[1];
   vec4 hActorTap(float column,float row,vec2 uv,float lod){
     float border=.73*exp2(ceil(lod))/256.;
     vec2 p=clamp(uv,vec2(border),vec2(1.-border));
-    return textureLod(hSilhouettes,(vec2(column,row)+p)/vec2(2.,3.),lod);
+    return textureLod(hSilhouettes,(vec2(column,row)+p)/vec2(8.,4.),lod);
   }
   float hGroundAO(vec3 pos,vec3 n){
     if(!hOccupied||n.y<.22)return 1.;
     float obscured=0.;
-    for(int i=0;i<2;i++){
+    for(int i=0;i<1;i++){
       vec4 a=hActors[i];
       vec3 d=pos-a.xyz;
       if(a.w<=0.||abs(d.y)>.046||max(abs(d.x),abs(d.z))>.5*a.w)continue;
@@ -192,7 +189,7 @@ export const residentFunctions=/* glsl */`
   float hActorVisibility(int id,vec3 pos,vec4 light){
     if(!hOccupied)return 1.;
     float shadow=0.;
-    for(int i=0;i<2;i++){
+    for(int i=0;i<1;i++){
       vec4 pair=hActorSources[i],a=hActors[i];
       bool first=pair.x==float(id);
       if(a.w<=0.||(!first&&pair.y!=float(id)))continue;

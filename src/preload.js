@@ -1,9 +1,19 @@
 import * as T from 'three'
+import {loaded} from './people/look/index.js'
 
 // Warm the HDR and reflection programs under the loading screen. The initial
 // room has neither a planar mirror nor skinned meshes. Deferring those program
 // links until the first bedroom caused a hitch just as the user turned around.
-export async function prepareWalk({renderer,cam,scene,lighting,drawing,reflect,film}){
+export async function prepareWalk({renderer,cam,scene,lighting,drawing,reflect,film,tv,crew}){
+  // Everyone's pictures, sent to the GPU before anybody is looked at.
+  await Promise.all(loaded().map(pictured))
+  for(const t of loaded())renderer.initTexture(t)
+  // The whole visitor, head included, as the mirrors will show them.
+  const self=crew?.figure,shown=self?.root.visible
+  if(self){
+    self.inside(false);self.root.visible=true
+    self.root.position.set(cam.position.x,cam.position.y-self.eye.y,cam.position.z)
+  }
   const target=new T.WebGLRenderTarget(128,72,{
     type:T.HalfFloatType,samples:film.samples,depthBuffer:true,stencilBuffer:false
   })
@@ -46,11 +56,32 @@ export async function prepareWalk({renderer,cam,scene,lighting,drawing,reflect,f
       renderer.setRenderTarget(target)
       renderer.render(scene,c)
     }
+    // The lit panel, the game it shows and the hands that hold the pad.
+    renderer.setRenderTarget(null)
+    tv?.warm(center=>{
+      c.position.copy(center);c.position.x-=1.6
+      c.lookAt(center)
+      c.updateMatrixWorld()
+      drawing.update(c,false)
+      renderer.setRenderTarget(target)
+      renderer.render(scene,c)
+      renderer.setRenderTarget(null)
+    })
   }finally{
+    if(self){self.root.visible=shown;self.inside(true)}
     renderer.setRenderTarget(here)
     target.dispose()
     drawing.update(cam,false)
   }
+}
+
+// Resolves once a picture has arrived. A slow or missing one holds nothing up.
+function pictured(map){
+  if(map.image?.width)return
+  return new Promise(done=>{
+    map.addEventListener('ready',done)
+    setTimeout(done,8000)
+  })
 }
 
 // Wait for outstanding GPU transactions without a synchronous CPU readback.
@@ -63,4 +94,12 @@ export async function drainQueue(renderer){
   while(gl.clientWaitSync(sync,0,0)===gl.TIMEOUT_EXPIRED&&performance.now()<end)
     await new Promise(requestAnimationFrame)
   gl.deleteSync(sync)
+}
+
+// A person about to appear: link their programs and send their pictures first,
+// so that swapping one figure for another costs no frame.
+export async function warmFigure({renderer,scene,cam,figure}){
+  const {root}=figure
+  root.traverse(o=>{for(const m of [o.material].flat())if(m)for(const k of ['map','normalMap'])if(m[k]?.image?.width)renderer.initTexture(m[k])})
+  if(scene.children.length)await renderer.compileAsync(root,cam,scene)
 }

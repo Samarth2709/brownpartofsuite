@@ -4,8 +4,8 @@ Paused on December 13, 2026. Finish only bedroom B in this project, then stop. P
 
 ## Resume here
 
-- [ ] **Finish the interrupted windowsill change first.** B’s sill was lowered from 1.010 to 0.980 m and the glazing was moved 0.138 m farther back. `src/bedrooms/b/index.js` now passes the sill height to the three builders. `trinket.js`, `windowsillBooks.js` and `whiteRoll.js` still ignore it and use 1.010 m. The objects will float 30 mm until all three use the supplied height. Run `node --test tests/bedroom-b.test.mjs`, `node src/architecture/check.mjs` and `node private/B/contacts.mjs` after fixing this. Check the pane, tracks, blinds, sill, exterior and objects for gaps and intersections.
-- [ ] **Rebake before rebuilding.** The checked-in lighting and existing local production build match the earlier **b6** geometry, signature `b56edfc4`. The window changes came afterward. The prebuild check should reject the stale bake. Keep the check enabled. No tests, bake or render were run after the window change.
+- [x] **Finish the interrupted windowsill change.** B’s sill was lowered from 1.010 to 0.980 m and the glazing was moved 0.138 m farther back. `trinket.js`, `windowsillBooks.js` and `whiteRoll.js` now use the supplied sill height, so nothing floats. The bedroom B tests, architecture check and contact check were rerun on December 24, 2026.
+- [x] **Rebake before rebuilding.** The full bake from December 25, 2026, signature `b8330ecf`, matches the current geometry, and the production build uses it. Keep the prebuild check enabled.
 
 ## Remaining visual work
 

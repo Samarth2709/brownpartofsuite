@@ -13,6 +13,7 @@ import {buildCabinets} from './mirrors.js'
 import {fittings} from './fittings.js'
 import {buildCurtain} from './curtain.js'
 import {buildNiche} from './niche.js'
+import {buildGrout} from './grout.js'
 import {buildShampoo} from './shampoo.js'
 import {scraps} from './scraps.js'
 import {floorCap} from './floorCap.js'
@@ -49,5 +50,6 @@ export function buildBath(scene){
   buildToiletries(scene)
   buildShampoo(scene)
   buildNiche(scene)
+  buildGrout(scene)
   buildCurtain(scene)
 }

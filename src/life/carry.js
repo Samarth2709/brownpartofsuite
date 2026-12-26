@@ -8,7 +8,7 @@ const arc=a=>atan2(sin(a),cos(a))
 export function makeCarry({root,torso,b,gait,core,paws,step,floor}){
   const start=V(),target=V(),follow=V()
   const pose={point:V(),turn:0,phase:0,motion:0,crouch:0,load:0,attention:0,held:false}
-  let active=false,age,startYaw,yaw,followYaw,weight=0,startWeight=0,rising=0
+  let active=false,age,startYaw,yaw,followYaw,weight=0,startWeight=0,rising=0,tempo=1
   const joints=Object.values(b).map(bone=>({
     bone,p:V(),q:bone.quaternion.clone(),s:V()
   }))
@@ -31,8 +31,10 @@ export function makeCarry({root,torso,b,gait,core,paws,step,floor}){
       c.opacity=c.mesh.material.opacity
     }
   }
-  function pickup(){
+  // `pace` below 1 slows the whole movement down for somebody's real arms.
+  function pickup(pace=1){
     if(pose.held)return false
+    tempo=pace
     begin(true)
     follow.copy(start);target.copy(start);target.y+=.65
     yaw=followYaw=startYaw
@@ -44,8 +46,9 @@ export function makeCarry({root,torso,b,gait,core,paws,step,floor}){
     yaw=turn
     return true
   }
-  function place(point,turn){
+  function place(point,turn,pace=1){
     if(!pose.held)return false
+    tempo=pace
     begin(false)
     target.copy(point);yaw=startYaw+arc(turn-startYaw)
     // Plan a relaxed stagger at the destination. Only the common-room
@@ -61,18 +64,20 @@ export function makeCarry({root,torso,b,gait,core,paws,step,floor}){
   }
   function move(dt,canWalk=false){
     if(!active)return null
-    age+=dt
-    weight=mix(startWeight,pose.held?1:0,ease(.045,.65,age))
+    age+=dt*tempo
+    // Both hands are under her before she leaves the floor, and they stay
+    // there until her paws have taken the weight.
+    weight=pose.held?mix(startWeight,1,ease(.06,.42,age)):mix(startWeight,0,ease(.7,.98,age))
     // Rise clear of the surface before reaching inwards. On the way down
     // finish the horizontal motion first and take weight with bent knees.
     if(pose.held){
       const damping=1-exp(-dt*30)
       follow.lerp(target,damping)
       followYaw+=arc(yaw-followYaw)*damping
-      const reach=ease(.13,.69,age)
+      const reach=ease(.36,.98,age)
       pose.point.lerpVectors(start,follow,reach)
-      pose.point.y=mix(start.y,follow.y,ease(0,.65,age))
-      pose.turn=mix(startYaw,followYaw,ease(.12,.66,age))
+      pose.point.y=mix(start.y,follow.y,ease(.27,.96,age))
+      pose.turn=mix(startYaw,followYaw,ease(.34,.95,age))
       pose.load=0
     }else{
       // A quick second click can reverse the lift before the feet clear.
@@ -120,7 +125,7 @@ export function makeCarry({root,torso,b,gait,core,paws,step,floor}){
   }
   function blend(){
     const held=pose.held
-    const weight=held?ease(.045,.55,age):ease(.11,.655,age)
+    const weight=held?ease(.27,.8,age):ease(.11,.655,age)
     if(weight<1)for(const {bone,p,q,s} of joints){
       bone.position.lerp(p,1-weight)
       bone.scale.lerp(s,1-weight)
@@ -128,7 +133,7 @@ export function makeCarry({root,torso,b,gait,core,paws,step,floor}){
       if(bone!==b.head)bone.quaternion.slerp(q,1-weight)
     }
     if(held||age<.134){
-      const fade=ease(.134,0,age)
+      const fade=held?ease(.46,.28,age):ease(.134,0,age)
       for(const {mesh,at,opacity} of contacts){
         mesh.position.copy(at)
         mesh.position.y=fade?at.y-root.position.y:0

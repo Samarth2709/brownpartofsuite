@@ -11,7 +11,7 @@ let wear
 function stainless() {
   // The broad, darker base lobe shares the reflected light with the
   // finer live reflection on the same rolled surface.
-  const finish = {color:0x817f7d,metalness:.80,roughness:.46}
+  const finish = {color:0x9b9896,metalness:.80,roughness:.46}
   if (!mat('steel').roughnessMap) return mat('steel',finish)
   if (!wear) {
     const w = 512, h = w*2, data = new Uint8Array(w*h*2), random = seeded(152)

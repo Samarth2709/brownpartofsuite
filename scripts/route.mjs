@@ -252,8 +252,10 @@ export function createWalk(doors,walker) {
     }
     const facing=(-dx*Math.sin(w.yaw)-dz*Math.cos(w.yaw))/hyp
     const pace=facing<-.4?.67:facing<.49?.84:1
-    const f=clamp(hyp*4.83,pace)*Math.max(.105,Math.min(1,(2.325-Math.abs(diff))/1.11))
-    return [f*(-dx*Math.sin(w.yaw)-dz*Math.cos(w.yaw))/hyp,f*(dx*Math.cos(w.yaw)-dz*Math.sin(w.yaw))/hyp]
+    // A body needs a fifth of a metre to stop. Steer from where it will be.
+    const u=dx-.15*w.vx,v=dz-.15*w.vz,left=Math.hypot(u,v)
+    const f=clamp(left*4.83,pace)*Math.max(.105,Math.min(1,(2.325-Math.abs(diff))/1.11))/Math.max(left,1e-6)
+    return [f*(-u*Math.sin(w.yaw)-v*Math.cos(w.yaw)),f*(u*Math.cos(w.yaw)-v*Math.sin(w.yaw))]
   }
   return {control,get done(){return k>=route.length},get index(){return k},
     get elapsed(){return time},get label(){return route[k]?.label||'Complete'},route,trace,uses,visits}

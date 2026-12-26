@@ -31,7 +31,7 @@ function pillow(parent, {
   open=false, rise=0, headLift=0, spill=false
 }) {
   const g=group(parent,name,x,rise ? .6597 : .6593,z,yaw)
-  const cloth=mat('cotton',{color})
+  const cloth=mat('percale',{color})
   const rows=[]
   for(let j=0;j<=nz;j++){
     const v=bias(2*j/nz-1), row=[]
@@ -104,7 +104,7 @@ function pillow(parent, {
   }
   const steps=open ? 8 : 5
   const tint=[]
-  const welt=sheet(g,mat('cotton',{color,vertexColors:true}),count,steps,(_,t,i,j)=>{
+  const welt=sheet(g,mat('percale',{color,vertexColors:true}),count,steps,(_,t,i,j)=>{
     const p=edge[i%count], prev=edge[(i+count-1)%count], next=edge[(i+1)%count]
     const dx=next.px-prev.px, dz=next.pz-prev.pz
     const r=.0023*sin(PI*t)/Math.hypot(dx,dz)

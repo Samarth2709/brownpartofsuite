@@ -176,8 +176,8 @@ function darkTool(p) {
   rod(p,'steel',-.0064,.010,-.074,-.006,.010,-.074,.00155,.0017,10).name = 'Pivot pin'
 }
 
-export function whiteRoll(p) {
-  const sill = group(p,'B windowsill paper and tools',4.916,1.010,.957)
+export function whiteRoll(p,height) {
+  const sill = group(p,'B windowsill paper and tools',4.916,height,.957)
   const roll = group(sill,'White paper towel roll',.002,0,.018)
   woundPaper(roll)
   looseSheet(roll)

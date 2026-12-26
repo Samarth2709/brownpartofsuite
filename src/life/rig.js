@@ -1,13 +1,14 @@
 import * as T from 'three'
 import {group} from '../kit.js'
 import {seeded} from '../common/forms.js'
+import {site} from '../site.js'
 
 const loader=new T.TextureLoader()
 export const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 export const ease=(a,b,t)=>T.MathUtils.smoothstep((t-a)/(b-a),0,1)
 export const mix=(a,b,t)=>a+(b-a)*t
 function texture(file,srgb=false){
-  const map=loader.load('/life/'+file+'.jpg')
+  const map=loader.load(site+'life/'+file+'.jpg')
   map.name=file;map.flipY=false
   map.wrapS=map.wrapT=T.RepeatWrapping
   map.anisotropy=4
@@ -15,8 +16,7 @@ function texture(file,srgb=false){
   return map
 }
 export async function loadBody(file,roughness=.85){
-  const skin=file==='wrists'
-  const request=await fetch('/life/'+file+'.mesh')
+  const request=await fetch(site+'life/'+file+'.mesh')
   if(!request.ok)throw new Error('Missing figure '+file)
   const data=await request.arrayBuffer()
   const [n,k]=new Uint32Array(data,0,2)
@@ -29,11 +29,8 @@ export async function loadBody(file,roughness=.85){
   geo.setIndex(new T.BufferAttribute(new Uint16Array(data,8+32*n,k),1))
   geo.computeVertexNormals()
   const m=new T.MeshStandardMaterial({vertexColors:true,roughness,metalness:0})
-  if(!skin){
-    m.map=texture(file,true);m.normalMap=texture(file+'-n')
-    m.normalScale.set(.61,-.61)
-  }
-  if(file==='sweater'||skin)m.side=T.DoubleSide
+  m.map=texture(file,true);m.normalMap=texture(file+'-n')
+  m.normalScale.set(.61,-.61)
   if(file==='poppy'){
     // Grey tuxedo markings. Retain the white bib and give the dark hair
     // a small diffuse floor so that it reads under the high-contrast lights.

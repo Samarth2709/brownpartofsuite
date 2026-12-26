@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { surfaces } from './surfaces.js'
+import { site } from '../site.js'
 
 // Nominal sRGB mean albedo, peak perceptual roughness, metalness, surface, relief gain.
 // Geometry uses metre UVs. No UV work, I/O or promises in the Node scene constructor.
@@ -14,6 +15,7 @@ const finishes = {
   rail:       [0x636a70, .29, .26, 'paint', .25],
   redPipe:    [0x910510, .246, .21, 'paint', .24],
   walnut:     [0x893918, .257, 0, 'veneer', .44],
+  cherry:     [0x8c3a14, .257, 0, 'cherry', .5],
   oak:        [0xc39764, .48, 0, 'veneer', .78],
   maple:      [0xdcb784, .42, 0, 'maple'],
   white:      [0xf0eee8, .45, 0, 'paint', .16],
@@ -29,12 +31,14 @@ const finishes = {
   porcelain:  [0xf2f1ee, .18, 0, 'paint', .07],
   tile:       [0xe2e1dc, .144, 0, 'tile'],
   slate:      [0x303031, .503, 0, 'slate', .124],
-  mosaic:     [0x414347, .52, 0, 'mosaic'],
+  mosaic:     [0x393e3d, .52, 0, 'mosaic'],
   glass:      [0xb2d2df, .07, .08],
   navy:       [0x485e7d, .93, 0, 'basket', .72],
   wool:       [0x464950, .94, 0, 'basket'],
   linen:      [0xe1d7c9, .96, 0, 'plain'],
   cotton:     [0xece6dd, .95, 0, 'plain', .68],
+  // Bed linen is woven about three times finer than the upholstery cloth.
+  percale:    [0xece6dd, .95, 0, 'plain', .3, .36],
   brushed:    [0xd6cbc4, .83, 0, 'brushed', .82],
   denim:      [0x37445d, .9, 0, 'twill'],
   terry:      [0xd8d3ca, 1, 0, 'terry'],
@@ -44,7 +48,7 @@ const finishes = {
   smoke:      [0x212226, .19, .27],
   screen:     [0x0c0c10, .115, .25],
   quartz:     [0xe4e3de, .35, 0, 'quartz'],
-  rug:        [0xcacbce, .99, 0, 'rug', .71],
+  rug:        [0xc5c2c4, .99, 0, 'rug', .71],
   foil:       [0xd4d2cf, .27, .85, 'foil'],
   vinyl:      [0x202126, .28, .03, 'foil', .25],
   paper:      [0xe9e6df, .87, 0, 'paper', .44],
@@ -53,29 +57,45 @@ const finishes = {
   concrete:   [0xafaead, .94, 0, 'concrete'],
 }
 
-const textures = new Map()
+const textures = new Map(), copies = new WeakMap()
 const loader = typeof document === 'undefined' ? null : new THREE.TextureLoader()
-function maps(type) {
-  if (textures.has(type)) return textures.get(type)
+function maps(type, scale = 1) {
+  const id = type + scale
+  if (textures.has(id)) return textures.get(id)
+  if (scale !== 1) {
+    // Clones share the pixels and the GPU copy. Only their repeat differs.
+    const finer = Object.fromEntries(Object.entries(maps(type)).map(([k, tex]) => {
+      const t = tex.clone()
+      t.name = tex.name
+      t.repeat.divideScalar(scale)
+      if (tex.image) t.needsUpdate = true
+      else copies.set(tex, [...copies.get(tex) ?? [], t])
+      return [k, t]
+    }))
+    textures.set(id, finer)
+    return finer
+  }
   const [x, y] = surfaces[type]
   const load = channel => {
     const name = type + '-' + channel + '.webp'
-    const tex = loader.load('/surfaces/' + name)
+    const tex = loader.load(site + 'surfaces/' + name, t => {
+      for (const copy of copies.get(t) ?? []) copy.needsUpdate = true
+    })
     tex.name = name
     tex.colorSpace = channel === 'albedo' ? THREE.SRGBColorSpace : THREE.NoColorSpace
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping
     tex.repeat.set(1 / x, 1 / y)
-    tex.anisotropy = type === 'planks' || type === 'rug' ? 8 : 4
+    tex.anisotropy = ['planks', 'rug', 'mosaic', 'tile'].includes(type) ? 8 : 4
     return tex
   }
   const record = { map: load('albedo'), normalMap: load('normal'), roughnessMap: load('rough') }
-  textures.set(type, record)
+  textures.set(id, record)
   return record
 }
 
 export function createMaterial(key, overrides = {}) {
   if (key?.isMaterial) return key
-  const [color, roughness, metalness, surface, relief = 1] = finishes[key] ||
+  const [color, roughness, metalness, surface, relief = 1, scale = 1] = finishes[key] ||
     [typeof key === 'number' || /^#[\da-f]{3,8}$/i.test(key) ? key : 0xb6b3ab, .56, 0]
   // Sealed stone returns more light at normal incidence than the matte
   // paints. Its broad lobe also loses the distant room image quickly
@@ -96,7 +116,7 @@ export function createMaterial(key, overrides = {}) {
     m.userData.noBake = true
   }
   if (surfaces[surface] && loader) {
-    Object.assign(m, maps(surface))
+    Object.assign(m, maps(surface, scale))
     m.normalScale.setScalar(relief)
   }
   m.setValues(overrides)

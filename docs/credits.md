@@ -10,14 +10,21 @@ The shell, millwork, kitchen equipment, furnishings, textiles, courtyard and hou
 
 ## People and animals
 
-The two base meshes below were released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). A seated figure at the dining table and a black-and-white cat on the circular scratcher appear in the walkthrough. Their appearance and motion here are original interpretations. Press **L** to hide or restore them.
+You, the reader at the dining table and everyone in the person editor share one adjustable human. A black-and-white cat lies on the circular scratcher. Press **L** to hide or restore the reader and the cat. Nobody here is meant to look like a real person.
 
-| Source | Local adaptation |
-| --- | --- |
-| [Innerscene · Seated reading](https://www.innerscene.com/tools/library/3d-parts/seated-reading-3d-person-seated-a5ebe9b3), adapted by Innerscene from MakeHuman | Retained clothing, footwear, parts of the collar and hands. Omitted the original head and skin maps. Fitted the body to the chair and desk. Built a covered head, tinted glasses, cap, headphones, knit collar, curved notebook and grip. |
-| [Mint · Tuxedo cat](https://mint.gg/free-3d-models/tuxedo-cat) | Added a skeleton, articulated paws, combed fur, moving irises and eyelids, whiskers, a ribbon and a swinging paw tag. Poppy responds to the visitor, petting and the lit TV. |
+| Source | License | Local adaptation |
+| --- | --- | --- |
+| [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh, body targets, skins and system assets | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | One compact mesh with its own skeleton and shape controls. Casual, sport, work and elegant clothing, two pairs of shoes, nine hairstyles, brows and lashes were cut, refitted and draped again. |
+| [MPFB](https://github.com/makehumancommunity/mpfb2) region masks and face shapes | CC0 for the data | Lips, lids, nails, palms and expressions. Only data files were read. No GPL or AGPL code is included. |
+| [MakeHuman community packs](https://static.makehumancommunity.org/assets/assetpacks.html) | CC0 on the pack pages, see below | By Toigo: wool trousers, fisherman sweater, ankle boots and two suits. By Namuhekam: polo shirt. Hair by culturalibre (two styles), RehmanPolanski (bun) and Elvaerwyn (two braids). Glasses by kwnet_at and spamrakuen. Printed marks were removed. |
+| [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) motion capture | [MIT](../public/rocketbox-license.txt) | Walking, idling and sitting clips, retargeted and corrected. None of the avatars is used. |
+| [Mint · Tuxedo cat](https://mint.gg/free-3d-models/tuxedo-cat) | CC0 | Added a skeleton, articulated paws, combed fur, moving irises and eyelids, whiskers, a ribbon and a swinging paw tag. Poppy responds to the visitor, petting and the lit TV. |
 
-The compact mesh and texture files are already in `public/life`. The browser and lighting rebuild need no model downloads. The optional import script `scripts/occupants/prepare.py` reads the two original GLBs in `private/assets`, checks their SHA-256 digests and repacks the needed data. If an original is absent, the script tries its public download URL. Runtime rigging and animation live in `src/life`.
+The [hair](https://static.makehumancommunity.org/assets/assetpacks/hair01.html) and [glasses](https://static.makehumancommunity.org/assets/assetpacks/glasses01.html) packs list each of these items as CC0, on their pages and in the manifest inside each pack. Both were read on 25 December 2026. The manifests name the author and the original page: [2892](http://www.makehumancommunity.org/node/2892) and [2893](http://www.makehumancommunity.org/node/2893) for culturalibre, [2477](http://www.makehumancommunity.org/node/2477) for RehmanPolanski, [1335](http://www.makehumancommunity.org/node/1335) and [1336](http://www.makehumancommunity.org/node/1336) for Elvaerwyn, [928](http://www.makehumancommunity.org/node/928) for kwnet_at. A comment at the top of these six files still says AGPL3. We follow the manifests. The authors were not asked.
+
+The pictures in `public/life/skin-*` hold pigment, blood and relief, not a skin color. `scripts/people/skin.py` separates the MakeHuman photographs into those parts after Tsumura et al., *Image-based skin color and texture analysis* (2003), and leaves the torso and hips blank. The relief on the hands, pores, creases in cloth, clipped and curled hair, beards, hood, beanie, cap, headphones and the reader's notebook were made for this project.
+
+The compact files are already in `public/life`, so the browser and the lighting rebuild need no downloads. The scripts in `scripts/people` remake them from `private/people/sources`. `scripts/occupants/prepare.py` does the same for the cat from its original GLB in `private/assets`, after checking its SHA-256 digest.
 
 ## Suite TV
 

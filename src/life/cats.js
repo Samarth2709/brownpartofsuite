@@ -127,7 +127,7 @@ function walkingSpace(world) {
     obstacles.push({x:(l.x+h.x)/2,z:(l.z+h.z)/2,a:(h.x-l.x)/2,b:(h.z-l.z)/2,c:1,s:0,
       returnOnly:name==='Pool slides by island'})
   }
-  const floor=floorSampler(world.scene)
+  const floor=world.footing=floorSampler(world.scene)
   function limit(p,d,returning=false){
     let available=.128
     for(const b of obstacles){
@@ -209,13 +209,13 @@ export async function houseCat(parent,world) {
   const toy=scratcher(gait,step,scratch,walk.getPointAt(resumeAt/length),
     walk.getPointAt((resumeAt+.115)/length).sub(walk.getPointAt((resumeAt-.115)/length)).normalize())
   let atToy=true,returning=null
-  function pickup(){
-    if(!carry.pickup())return false
+  function pickup(tempo){
+    if(!carry.pickup(tempo))return false
     atToy=false;returning=null
     return true
   }
-  function place(point,turn){
-    if(!carry.place(point,turn))return false
+  function place(point,turn,tempo){
+    if(!carry.place(point,turn,tempo))return false
     returning=walkBack(point,turn,limit)
     return true
   }

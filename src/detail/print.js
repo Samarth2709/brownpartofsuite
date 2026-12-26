@@ -132,12 +132,15 @@ function point(a,b,side,reach=0,lip=side*3.2) {
     // The insert flattens on the seat and bridges the gap between pads.
     const gap=cz-S*x+C*z+1.3305
     const seat=.001648+.002*a+.0024*b-.00305*bell(gap,.051)+.00027*bell(a-.18,.23)
-    y+=(seat-y)*Math.sqrt((1-a**6)*(1-b**6))
+    // Weight presses the filling to the crown of the worn pad in front.
+    const settle=(.16+1.18*a-5.34*b-5.02*a*a+3.40*a*b-8.19*b*b
+      -.41*a**3+1.05*a*a*b+1.35*a*b*b+3.87*b**3)*.001*min(1,max(0,.5+gap/.06))
+    y+=(seat+settle-y)*Math.sqrt((1-a**6)*(1-b**6))
   }
 
   // Roll the trapped tip up the backrest. Bend around the stitching
   // line, preserving the separation of the printed and natural cotton.
-  const into=.258-(cx+C*x+S*z)
+  const into=.266-(cx+C*x+S*z)
   if(into>0) {
     const r=.054, angle=min(1.29,into/r), tail=into-angle*r
     const dx=into-(r+.031-y)*sin(angle)-tail*cos(angle)
