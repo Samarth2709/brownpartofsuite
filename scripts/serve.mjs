@@ -5,7 +5,7 @@ import {dirname,sep,join,extname} from 'node:path'
 import {fileURLToPath} from 'node:url'
 const port=Number(process.env.PORT||process.argv[2]||4206)
 let root
-try{root=realpathSync(join(dirname(fileURLToPath(import.meta.url)),'../dist'));readFileSync(join(root,'index.html'))}
+try{root=realpathSync(join(dirname(fileURLToPath(import.meta.url)),'..',process.env.DIST||'dist'));readFileSync(join(root,'index.html'))}
 catch{console.error('Build the scene with npm run build first.');process.exit(1)}
 const mime={'.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.html':'text/html','.webp':'image/webp','.jpg':'image/jpeg','.json':'application/json','.woff2':'font/woff2','.wasm':'application/wasm'}
 const server=createServer((req,res)=>{
@@ -24,7 +24,10 @@ const server=createServer((req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff')
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('Cross-Origin-Resource-Policy','same-origin')
-    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; frame-ancestors 'none'; connect-src 'self'")
+    // GTA TV uses Steam's public trailer playlists, with a local MediaSource
+    // in Chrome or native HLS in Safari. All scripts still come from dist.
+    const trailers='https://video.akamai.steamstatic.com/store_trailers/271590/'
+    res.setHeader('Content-Security-Policy',`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; frame-ancestors 'none'; connect-src 'self' ${trailers}; media-src 'self' blob: ${trailers}`)
     const etag='"'+info.size+'-'+Math.round(info.mtimeMs)+'"'
     res.setHeader('ETag',etag)
     if(req.headers['if-none-match']===etag)return stop(304)

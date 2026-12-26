@@ -3,6 +3,8 @@ import {tuxedoCoat} from './tuxedo.js'
 import {makeSteps} from './steps.js'
 import {whiskers} from './whiskers.js'
 import {makeCarry} from './carry.js'
+import {catAttention} from './attention.js'
+import {poppyCollar} from './poppyCollar.js'
 import {floorSampler,footSupport} from './footing.js'
 import * as T from 'three'
 import {group} from '../kit.js'
@@ -66,7 +68,7 @@ function bind(x,y,z){
 // In the grounded portion of a step each toe travels backward at route speed.
 // The knee and hock turn independently. Resolve the two distal links with the
 // cosine rule and compensate the ankle to keep each paw level on the floor.
-function stride(b,pad,lift,bodyLift,crouch){
+function stride(b,pad,lift,bodyLift,crouch,stretch){
   const {name,front,du,dv:swing,heading,heel}=pad
   const A=b[name],B=b[name+'K'],C=b[name+'H'],D=b[name+'P']
   const k=B.userData.bind,h=C.userData.bind,p=D.userData.bind
@@ -75,6 +77,12 @@ function stride(b,pad,lift,bodyLift,crouch){
   const slide=(front?.326:.178)*swing, side=(front?.21:.14)*du
   A.position.copy(A.userData.bind)
   A.position.x+=side; A.position.z+=slide
+  // Lower both shoulders onto the forelegs for a stretch, without
+  // carrying their planted paws down through the rug.
+  if(front){
+    A.position.y-=.156*stretch
+    bodyLift-=.156*stretch
+  }
   const sz=k.z+h.z+p.z+swing-slide
   const L0=k.length(),L1=h.length(),L2=p.length()
   // Over a ledge the shoulder can dip before the body follows. Keep the
@@ -110,15 +118,20 @@ function walkingSpace(world) {
     b.x-b.dx<6.24&&b.z-b.dz<4.02)
   // Keep a sidestep outside the rolled lip of the scratcher.
   obstacles.push({x:5.61,z:3.044,a:.156,b:.156,c:1,s:0})
-  const bag=world.scene.getObjectByName('Soft bag and webbing')
-  if(bag) {
-    const {min:l,max:h}=new T.Box3().setFromObject(bag,true)
-    obstacles.push({x:(l.x+h.x)/2,z:(l.z+h.z)/2,a:(h.x-l.x)/2,b:(h.z-l.z)/2,c:1,s:0})
+  for(const name of ['Soft bag and webbing','Pool slides by island']){
+    const item=world.scene.getObjectByName(name)
+    if(!item)continue
+    const {min:l,max:h}=new T.Box3().setFromObject(item,true)
+    // The fitted route already passes clear of the slides. A new approach
+    // can cross their spot before the visitor steps far enough to reveal them.
+    obstacles.push({x:(l.x+h.x)/2,z:(l.z+h.z)/2,a:(h.x-l.x)/2,b:(h.z-l.z)/2,c:1,s:0,
+      returnOnly:name==='Pool slides by island'})
   }
-  const floor=floorSampler(world.scene)
-  function limit(p,d){
+  const floor=world.footing=floorSampler(world.scene)
+  function limit(p,d,returning=false){
     let available=.128
     for(const b of obstacles){
+      if(b.returnOnly&&!returning)continue
       const dx=p.x-b.x,dz=p.z-b.z,u=dx*b.c-dz*b.s,v=dx*b.s+dz*b.c
       if(abs(u)-b.a>.43||abs(v)-b.b>.43)continue
       const s=d.x*b.c-d.z*b.s,c=d.x*b.s+d.z*b.c
@@ -131,6 +144,44 @@ function walkingSpace(world) {
     return available
   }
   return {floor,limit}
+}
+
+// A short walk can reconnect a common-room landing to the normal circuit.
+// Check the two pivots as well as the crossing with the same clearance test
+// as the gait. A cat placed upstairs or across a barrier stays where she is.
+function walkBack(point,yaw,limit){
+  if(abs(point.y)>.001||point.x>5.75||point.z>3.91)return null
+  const arc=a=>atan2(sin(a),cos(a)),from=point.clone(),p=V(),d=V()
+  const options=[]
+  // Avoid joining halfway through the turn onto the scratcher.
+  for(let dist=.45;dist<length-.4;dist+=.08){
+    const to=walk.getPointAt(dist/length),span=to.distanceTo(from)
+    if(span>.74)continue
+    const tangent=walk.getPointAt((dist+.115)/length).sub(walk.getPointAt((dist-.115)/length))
+    const a=arc(atan2(to.x-from.x,to.z-from.z)-yaw)
+    const b=arc(atan2(tangent.x,tangent.z)-yaw-a)
+    // Finish the first turn while stepping forward, so the tail can clear
+    // the scratcher without having to pivot in place beside its rim.
+    const start=max(0,abs(a)*.62-min(.51,span*3)),stop=start+span*4.2
+    const pivot=max(abs(a)*.62,min(.8,stop)),end=stop+abs(b)*.62
+    function sample(t){
+      const turn=yaw+a*(pivot?ease(0,pivot,t):1)+b*(end>stop?ease(stop,end,t):1)
+      p.lerpVectors(from,to,span?ease(start,stop,t):1)
+      d.set(sin(turn),0,cos(turn))
+      return turn
+    }
+    options.push({sample,end,dist})
+  }
+  // At most 18 mm of travel at the head between samples.
+  for(const {sample,end,dist} of options.sort((a,b)=>a.end-b.end)){
+    let safe=true
+    for(let t=0;t<end+.017;t+=.017){
+      sample(t)
+      if(limit(p,d,true)<.02){safe=false;break}
+    }
+    if(safe)return {sample,point:p,end,dist,time:0}
+  }
+  return null
 }
 export async function houseCat(parent,world) {
   const {floor,limit}=walkingSpace(world)
@@ -145,19 +196,47 @@ export async function houseCat(parent,world) {
   const step=footSupport(asset.geo,g.scale,floor)
   const gait=makeSteps(legs,anchors,g.scale)
   for(const {mesh} of rigs)g.add(mesh)
+  const collar=poppyCollar(g,base,anchors,bind)
   const blink=whiskers(rigs[0].bones.head)
   const paws=legs.map(([,s,f])=>contact(root,.029*s,.002,f?.1:-.09,.092,.124,.68))
   const core=contact(root,0,.001,0,.305,.531,.43)
   const carry=makeCarry({root,torso:g,b:base.bones,gait,core,paws,step,floor})
-  let petUntil=0,stroke=0
-  let dist=resumeAt,time=0,pause=0,speed=0,stage=0,side=0
+  const focus=catAttention(world,root)
+  let dist=resumeAt,time=0,pause=0,speed=0,stage=0,side=0,stretch=0
   const stop=[.14,.46,.69,.85,1]
   const loc=V(),tan=V(),frontPt=V(),backPt=V(),ch=V(),ground=new Float32Array(4)
   const scratch=world.scene.getObjectByName('Cat scratcher with ball race')
   const toy=scratcher(gait,step,scratch,walk.getPointAt(resumeAt/length),
     walk.getPointAt((resumeAt+.115)/length).sub(walk.getPointAt((resumeAt-.115)/length)).normalize())
+  let atToy=true,returning=null
+  function pickup(tempo){
+    if(!carry.pickup(tempo))return false
+    atToy=false;returning=null
+    return true
+  }
+  function place(point,turn,tempo){
+    if(!carry.place(point,turn,tempo))return false
+    returning=walkBack(point,turn,limit)
+    return true
+  }
   const walking={attention:0,crouch:0,load:0}
-  function advance(dt,eye){
+  function advance(dt,eye,wait){
+    if(returning){
+      const turn=returning.sample(returning.time+=dt)
+      loc.copy(returning.point);loc.y=floor(loc.x,loc.z)
+      tan.set(sin(turn),0,cos(turn))
+      const swivel=turn-root.rotation.y
+      const travel=root.position.distanceTo(loc)+.11*abs(atan2(sin(swivel),cos(swivel)))
+      root.position.copy(loc);root.rotation.y=turn
+      walking.phase=gait.move(dt,loc,turn)
+      walking.motion=min(1,travel/max(.0001,dt*.32))
+      walking.lean=walking.sniff=walking.bend=0;walking.resting=false
+      if(returning.time>=returning.end){
+        dist=returning.dist;stage=stop.findIndex(s=>s*length>dist)
+        speed=side=pause=0;returning=null
+      }
+      return walking
+    }
     walk.getPointAt(cycle(dist/length),loc)
     // A heading fitted over the animal's wheelbase removes sharp pivots
     // while the front and rear paws straddle opposite sides of a corner.
@@ -175,7 +254,7 @@ export async function houseCat(parent,world) {
     let dx=eye.x-loc.x,dz=eye.z-loc.z,near=Math.hypot(dx,dz)
     const visitor=eye.y>.4&&eye.y<2.4&&near<.715
     const approach=visitor&&(dx*tan.x+dz*tan.z>.09*near)
-    const resting=pause>0||approach
+    const resting=pause>0||approach||wait
     if(pause>0)pause-=dt
     const corner=ease(.228,.149,frontPt.distanceTo(backPt))
     const pace=resting?0:(visitor&&near<.38?.312:.372+.029*cos(3*time))*(1-.61*corner-.33*lean)
@@ -186,6 +265,10 @@ export async function houseCat(parent,world) {
       pause=1.62+2.75*(.5+.5*cos(time*.34))
     }
     const motion=min(1,speed/.27)
+    // Look into a bend before the spine turns. Compare the front half
+    // of the wheelbase to the heading of the whole animal.
+    const bend=(frontPt.x-loc.x)*tan.z-(frontPt.z-loc.z)*tan.x
+    walking.bend=T.MathUtils.clamp(12*bend,-.48,.48)*motion
     // On each circuit, stop with the head over the near edge of the
     // scratcher. The shoulders and neck tip independently to smell the rim.
     const target=visitor?(1-ease(.1,.66,near))*.092*Math.tanh(19*(-dx*tan.z+dz*tan.x)):0
@@ -200,6 +283,7 @@ export async function houseCat(parent,world) {
     if(stage===0&&pause>0&&pause<1.09&&speed<.023&&abs(side)<.004&&
       !visitor&&gait.tracks.every(pad=>!pad.air)){
       toy.arrive(root.position,turn)
+      atToy=true
       dist=resumeAt;pause=speed=side=0
     }
     walking.motion=motion;walking.lean=lean;walking.sniff=sniff;walking.resting=resting
@@ -207,9 +291,11 @@ export async function houseCat(parent,world) {
   }
   function tick(dt,eye,seeking=false){
     time+=dt
-    const handling=carry.move(dt)
-    const visit=handling||toy.play(dt,eye)
-    const {phase,motion,crouch,load,lean=0,sniff=0,resting=true,attention:look}=visit||advance(dt,eye)
+    const wait=focus.waiting(time)
+    const clear=returning&&!wait&&Math.hypot(eye.x-root.position.x,eye.z-root.position.z)>.91
+    const handling=carry.move(dt,clear)
+    const visit=handling||(atToy&&toy.play(dt,eye,wait))
+    const {phase,motion,crouch,load,lean=0,sniff=0,resting=true,attention:look,bend=0,knead=0}=visit||advance(dt,eye,wait)
     if(visit){
       root.position.copy(visit.point)
       root.rotation.y=visit.turn
@@ -218,68 +304,79 @@ export async function houseCat(parent,world) {
     // Intermediate seek steps need the path and planted toes only. Solve
     // the limbs, contact ellipses and coat once at the destination.
     if(seeking)return
-    const dx=eye.x-loc.x,dz=eye.z-loc.z
-    const visitor=handling?eye.y>loc.y&&Math.hypot(dx,dz)<1.65:eye.y>.4&&eye.y<2.4&&Math.hypot(dx,dz)<.715
-    const petting=time<petUntil
-    stroke=mix(stroke,petting?1:0,1-exp(-dt*(petting?9:4.7)))
+    const {stroke,alert,watch,yaw,pitch}=focus.update(dt,time,eye,handling&&!handling.settled)
+    const notice=max(alert,watch)
+    // At the edge of the rug settle forward into a long stretch. Ease
+    // out early for a visitor and bring the head up before walking away.
+    const bow=!visit&&!returning&&stage===4?ease(.06,.003,speed)*ease(.26,1.09,pause)*(1-notice):0
+    stretch=mix(stretch,bow,dt?1-exp(-dt*(bow>stretch?3.4:8)):1)
     const breathe=sin(time*3.08)
-    const bob=(.011*cos(2*tau*phase)-.034)*motion-.018*sniff-.274*crouch-.092*load
+    const bob=(.011*cos(2*tau*phase)-.034)*motion-.018*sniff-.274*crouch-.092*load-.021*abs(knead)
     core.material.opacity=.44+.105*sniff+.13*crouch
     // Keep the contact ellipse on the receiving surface as the body
     // passes beyond the insert. The live projected shadows span both levels.
     core.position.y=(handling?.surface??floor(root.position.x,root.position.z))-root.position.y+.001
-    const ahead=dx*tan.x+dz*tan.z
-    const gaze=visitor?T.MathUtils.clamp(atan2(dx*tan.z-dz*tan.x,handling?max(.16,ahead):ahead),-.77,.77):.32*sin(time*.93)+.155*sin(time*1.86)
-    const attention=visitor?gaze:mix(gaze,.481+.143*sin(time*2.27),look)
+    const gaze=.32*sin(time*.93)+.155*sin(time*1.86)
+    const attention=mix(mix(gaze,.481+.143*sin(time*2.27),look)*(1-.55*motion)+bend,yaw,notice)
     // During the tight turn by the island the tail follows the previous
     // heading. The tip otherwise cuts inside the bend and through the plinth.
     const curve=ease(2.056,2.289,loc.x)*ease(2.93,2.506,loc.x)*ease(1.78,2.16,loc.z)
     const tail=mix(.39*sin(time*.92)+.23*sin(time*2.02),.39,curve)
     const b=base.bones
     b.body.position.y=bob
-    b.ribs.scale.set(1.124+.014*breathe,1.024+.012*breathe,1)
+    b.ribs.scale.set(1.124+.014*breathe,1.024+.012*breathe+.069*stroke,1)
     b.hip.scale.x=1.09+.067*crouch
-    b.hip.position.y=b.hip.userData.bind.y-.094*crouch+.041*load
-    b.ribs.rotation.x=.172*sniff+.049*motion-.086*crouch+.093*load
+    b.hip.position.y=b.hip.userData.bind.y-.094*crouch+.041*load+.056*stretch
+    b.ribs.position.y=b.ribs.userData.bind.y-.092*stretch
+    b.ribs.rotation.x=.172*sniff+.049*motion-.086*crouch+.093*load+.218*stretch
     b.head.position.copy(b.head.userData.bind)
-    b.head.position.y-=.307*sniff
+    b.head.position.y-=.307*sniff+.122*stretch
     b.head.position.z+=.141*sniff
-    b.ribs.rotation.z=.024*sin(tau*phase)*motion
+    b.ribs.rotation.z=.024*sin(tau*phase)*motion+.058*knead+.044*stroke
     b.hip.rotation.y=.064*sin(tau*phase)*motion
     b.ribs.rotation.y=-.046*sin(tau*phase)*motion
-    const down=.15+.101*sin(time*.82)+(resting&&!visitor?.218*sin(time*.52)-.051:0)-(visitor?.363:0)
-    const tilt=mix(down,.761+.054*sin(time*2.7),lean)+.37*load-.061*crouch-.216*stroke
+    const down=.15+.101*sin(time*.82)+(resting?.218*sin(time*.52)-.051:0)+.18*abs(knead)
+    const tilt=mix(mix(down,pitch,notice),.761+.054*sin(time*2.7),lean)+.37*load-.061*crouch-.137*stroke+.17*stretch
     b.head.rotation.x=mix(b.head.rotation.x,tilt,dt||handling?1-exp(-dt*7):1)
-    b.head.rotation.y=mix(b.head.rotation.y,mix(attention*(1-.49*motion),-.384+.078*sin(3.41*time),lean),dt||handling?1-exp(-dt*6):1)
-    b.head.rotation.z=.073*sin(time*.91)+stroke*(.24+.041*sin(5.34*time))
-    b.earR.rotation.set(-.442*sniff-.23*stroke,.178*sin(time*2.6)+.39*Math.pow(max(0,cos(2.01*time)),48),0)
-    b.earL.rotation.x=.32*Math.pow(max(0,cos(2.44*time-.95)),54)-.37*sniff
-    b.tail.rotation.set(mix(.955+.37*sin(time*.561)+.14*motion+.08*lean,.08,crouch),
+    b.head.rotation.y=mix(b.head.rotation.y,mix(attention,-.384+.078*sin(3.41*time),lean),dt||handling?1-exp(-dt*6):1)
+    b.head.rotation.z=.073*sin(time*.91)+stroke*(.26+.102*sin(5.34*time))+.17*watch
+    const listen=notice*(yaw-b.head.rotation.y)
+    b.earR.rotation.set(-.442*sniff-.31*stroke+.19*watch,.178*sin(time*2.6)+.39*Math.pow(max(0,cos(2.01*time)),48)+.31*listen,.147*stroke)
+    b.earL.rotation.set(.32*Math.pow(max(0,cos(2.44*time-.95)),54)-.37*sniff-.235*stroke+.19*watch,.25*listen,-.147*stroke)
+    b.tail.rotation.set(mix(.955+.37*sin(time*.561)+.14*motion+.08*lean+.31*stroke+.35*stretch,.08,crouch),
       mix(tail,.836+.08*sin(time*2.08),crouch),0)
     b.t2.rotation.set(mix(.489+.205*sin(time*1.222),-.042,crouch),
       mix(mix(.304*sin(time*.928-.21),.162,curve),.852,crouch),0)
     b.t3.rotation.set(mix(-.201+.34*sin(time*1.196-.54),.134,crouch),crouch*.56,0)
-    b.tip.rotation.y=.361*sin(time*3.6)
+    b.tip.rotation.y=.361*sin(time*3.6)+.46*watch*sin(time*8.2)
     if(handling?.held)carry.suspend(time)
     else for(let j=0;j<4;j++){
       const pad=gait.tracks[j]
       const foot=visit?pad.contact:step(j,root.position,tan,pad)
-      ground[j]=(foot-root.position.y)/g.scale.y
+      // While being lowered the toes should reach for the place below the
+      // body, not stretch all the way to a floor still a metre away.
+      ground[j]=(foot-(handling?.surface??root.position.y))/g.scale.y
       const surface=visit&&pad.air?floor(pad.fx,pad.fz):foot
       paws[j].position.set(pad.x,surface-root.position.y+.0016,pad.z)
       paws[j].material.opacity=.77*max(0,1-pad.height*21)
-      stride(b,pad,pad.height/g.scale.y+ground[j],bob,crouch)
+      stride(b,pad,pad.height/g.scale.y+ground[j],bob,crouch,stretch)
     }
     if(handling){
       if(!handling.held)b.body.rotation.set(0,0,0)
       carry.blend()
     }
-    blink(time)
+    blink(time,stroke,alert,watch,listen)
+    collar(time,phase,motion,knead)
   }
-  return {root,tick,length,gait,pickup:carry.pickup,hold:carry.hold,place:carry.place,
-    pet(){petUntil=time+.68},
+  return {root,tick,length,gait,pickup,hold:carry.hold,place,
+    get held(){return carry.held},
+    get carryWeight(){return carry.weight},
+    inReach:focus.inReach,
+    pet(){focus.pet(time)},
     reset(){
-      time=speed=stage=side=pause=petUntil=stroke=0
+      time=speed=stage=side=pause=stretch=0
+      returning=null;atToy=true
+      focus.reset()
       dist=resumeAt;gait.reset();toy.reset();carry.reset()
     }
   }

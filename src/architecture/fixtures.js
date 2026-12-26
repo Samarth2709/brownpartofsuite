@@ -6,28 +6,36 @@ import {redShade as wrapShade} from '../detail/redShade.js'
 import {group,light,mat,rod} from '../kit.js'
 import {L} from '../layout.js'
 
+const warm=0xffd49e
+
 export function fixtures(parent){
   const p=group(parent,'Installed lighting')
   // Centers from the sweep past the couch. Orthorectifying the near
   // diffuser against the ceiling gives a diameter of about 450 mm.
-  // White balance differs across the two halves of the common room.
-  // The dining end is amber even on the same white vinyl and wall paint.
-  flush(p,1.596,2.47,4.091,0xffcf89,3.66,.219)
-  flush(p,4.547,2.47,4.08,0xffedd5,3.13,.219)
-  flush(p,1.590,2.47,1.325,0xffe3b4,4.13,.219)
+  // Every fixture on this level is the same warm white, about 2700 K. At 0:49
+  // the jamb, dining wall and island agree to a tenth of a stop in colour, and
+  // at 1:39 and 1:42 so do the passage, the kitchen and the TV wall. The amber
+  // glow seen from both flights is this white against the 6500 K stair lamps.
+  flush(p,1.596,2.47,4.091,warm,3.46,.219)
+  flush(p,4.547,2.47,4.08,warm,4.02,.219)
+  flush(p,1.590,2.47,1.325,warm,4.8,.219)
   // Match the luminous rim and the reflected highlight on the return
   // at 0:44.5. The centre of emission sits 20 mm below the lens.
   // The downward lobe lights the amber patch visible from both flights
   // without washing the nearby door head in the same amount of light.
-  flush(p,7.4,2.47,2.218,0xffb77d,7.82,.201,0,.075,'opal')
-  flush(p,5.99,-.33,-.69,0xe8f1ff,2.65)
-  // Long prismatic lens just inside the kitchen bulkhead at 0:48–0:49.
+  flush(p,7.4,2.47,2.218,warm,4.9,.201,0,.075,'opal')
+  // The three entry lamps are weaker than the stair landing's. At 0:23 the
+  // walls at the foot of the flight are a stop darker than the landing wall,
+  // and the risers facing the lobby are nearly black.
+  flush(p,5.99,-.33,-.69,0xe8f1ff,1.75)
+  // Long prismatic lens just inside the kitchen bulkhead at 0:48–0:49. The
+  // white cabinets read a shade cooler than the walls under the flush lamps.
   const task=group(p,'Kitchen task light',4.105,2.47,1.22)
   taskLamp(task)
-  for(const x of [-.39,.39])light(task,x,-.113,0,0xecf5ff,2.23,.208,5)
-  flush(p,6.27,-.33,.88,0xfff0db,3.05)
-  flush(p,7.55,-.33,.88,0xfff1df,2.3)
-  flush(p,7.361,1.07,4.905,0xeff6ff,2.64,.185)
+  for(const x of [-.39,.39])light(task,x,-.113,0,0xffdead,2.95,.208,5)
+  flush(p,6.27,-.33,.88,0xfff0db,2.01)
+  flush(p,7.55,-.33,.88,0xfff1df,1.52)
+  flush(p,7.361,1.07,4.905,0xeff6ff,3.45,.185,0,.118,'opal')
   flush(p,9.161,1.07,2.626,0xeef4ff,2.42)
   redShade(p)
   // Daylight-blue fill near the open fourth flight, observed at 2:26.

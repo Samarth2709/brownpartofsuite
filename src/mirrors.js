@@ -2,6 +2,26 @@ import * as T from 'three'
 import {Reflector} from 'three/addons/objects/Reflector.js'
 import {fitAperture,reflectedEye,setAperture,steelCosine,throughAperture} from './reflectionBounds.js'
 
+// Clear mirrors show a person closely enough for stepped edges on fingers and
+// hair to tell. More samples in the pass would treble the cost of drawing the
+// person, so find each edge in the finished picture and blend along it.
+const smoothEdges=`
+  float light(vec3 c){float l=dot(c,vec3(.2126,.7152,.0722));return l/(l+.25);}
+  vec3 smoothed(vec3 c,vec2 p){
+    vec2 px=1./vec2(textureSize(reflected,0));
+    float m=light(c),nw=light(textureLod(reflected,p+px*vec2(-.5,.5),0.).rgb),ne=light(textureLod(reflected,p+px*.5,0.).rgb),
+      sw=light(textureLod(reflected,p-px*.5,0.).rgb),se=light(textureLod(reflected,p+px*vec2(.5,-.5),0.).rgb);
+    float low=min(m,min(min(nw,ne),min(sw,se))),high=max(m,max(max(nw,ne),max(sw,se)));
+    if(high-low<max(.012,.09*high))return c;
+    vec2 along=vec2(sw+se-nw-ne,nw+sw-ne-se);
+    along*=px/(min(abs(along.x),abs(along.y))+max(.03*(nw+ne+sw+se),.004));
+    along=clamp(along,-6.*px,6.*px);
+    vec3 a=.5*(textureLod(reflected,p-along*.1667,0.).rgb+textureLod(reflected,p+along*.1667,0.).rgb);
+    vec3 b=.5*a+.25*(textureLod(reflected,p-along*.5,0.).rgb+textureLod(reflected,p+along*.5,0.).rgb);
+    float l=light(b);
+    return l<low||l>high?a:b;
+  }
+`
 function makePass(width){
   const opt={textureWidth:width,textureHeight:Math.round(width*.5625),multisample:0,clipBias:.002}
   const helper=new Reflector(new T.PlaneGeometry(1,1),opt)
@@ -43,7 +63,8 @@ export function installReflections(list,fullView=false,filmMap){
   for(const g of planes){
     const tv=g.kind==='tv'||g.kind==='computer',glass=g.kind==='window',metal=g.kind==='brushed'
     const lacquer=g.kind==='lacquer',coating=metal||lacquer
-    const width=metal?448:lacquer?512:glass||tv?768:1024
+    const silver=g.kind==='silver'
+    const width=metal?448:lacquer?512:glass||tv?768:1280
     const {helper,target,transform}=makePass(width)
     helper.matrixWorld.makeRotationFromQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,0,1),g.dir))
     helper.matrixWorld.setPosition(g.pos)
@@ -75,6 +96,7 @@ export function installReflections(list,fullView=false,filmMap){
         varying vec4 projected;
         varying vec3 lineOfSight;
         centroid varying vec3 surfaceNormal;
+        ${silver?smoothEdges:''}
         void main(){
           // Pixel centres can fall well outside a thin rolled edge under
           // MSAA. Use a covered sample and restore unit length before
@@ -83,6 +105,7 @@ export function installReflections(list,fullView=false,filmMap){
           float edge=1.-clamp(dot(normalize(lineOfSight),glassNormal),0.,1.);
           vec2 p=projected.xy/projected.w;
           vec3 c=texture2D(reflected,p).rgb;
+          ${silver?'c=smoothed(c,p);':''}
           ${tv?`vec2 s=vec2(.0017,.0026);
             c=(c*4.+texture2D(reflected,p+s).rgb+texture2D(reflected,p-s).rgb
              +texture2D(reflected,p+vec2(-s.x,s.y)).rgb+texture2D(reflected,p+vec2(s.x,-s.y)).rgb)/8.;
@@ -133,23 +156,35 @@ export function installReflections(list,fullView=false,filmMap){
                                    textureLod(reflected,p,3.15).rgb,.54);
             float specular=.065+.74*pow(edge,4.6);
             gl_FragColor=vec4(reflectedRoom*specular+.00056,.95*amount);`:
-          metal?`// The horizontal brush leaves a much broader reflection
-            // across the grain. Blur radiance in linear space.
+          metal?`// The horizontal brush spreads light up and down the door. A
+            // compact lobe keeps the pale patch of window seen at 1:16. A tall
+            // one draws the ceiling lamps into the soft neutral columns that
+            // slide across the sheet as you step sideways.
             if(amount<.001 || glassNormal.z<${steelCosine})discard;
             float angle=dot(normalize(lineOfSight),glassNormal);
             vec2 q=p+glassNormal.xy*vec2(.59,1.);
-            float lod=2.11+clamp(.64*angle-.29*edge,0.,.64);
+            float lod=2.55+clamp(.64*angle-.29*edge,0.,.64);
             vec2 v=vec2(.0,.010+.008*angle);
             c=textureLod(reflected,q,lod).rgb*.25;
-            for(int i=1;i<=3;i++){
+            vec3 tall=textureLod(reflected,q,lod+.8).rgb*.2;
+            for(int i=1;i<=4;i++){
               float d=float(i);
-              float w=(4.-d)*.0625;
-              c+=w*(textureLod(reflected,q+d*v,lod).rgb+textureLod(reflected,q-d*v,lod).rgb);
+              float w=max(0.,4.-d)*.0625;
+              if(w>0.)c+=w*(textureLod(reflected,q+d*v,lod).rgb+textureLod(reflected,q-d*v,lod).rgb);
+              vec2 far=vec2(0.,d*(.034+.012*angle));
+              tall+=(5.-d)*.04*(textureLod(reflected,q+far,lod+.8).rgb+textureLod(reflected,q-far,lod+.8).rgb);
             }
+            c=mix(c,tall,.52);
+            // The satin skin under the brush marks scatters the whole room, so
+            // the warm walls thin out the blue of the window.
+            c=mix(c,textureLod(reflected,mix(q,vec2(.5),.35),6.).rgb,.25);
             float fade=smoothstep(${steelCosine},.9998,glassNormal.z)*smoothstep(.008,.13,angle);
-            float grazing=.49+.24*edge*edge;
-            vec3 brushed=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),.24);
-            gl_FragColor=vec4(brushed*vec3(.476,.467,.45),amount*grazing*fade);`:
+            float grazing=.55+.24*edge*edge;
+            // Scattering fades the reflection towards the room's own lamplight,
+            // which is what the eye takes for neutral here.
+            vec3 lamplit=dot(c,vec3(.2126,.7152,.0722))*vec3(1.29,.956,.583);
+            vec3 brushed=mix(c,lamplit,.55);
+            gl_FragColor=vec4(brushed*vec3(.545,.54,.53),amount*grazing*fade);`:
           `gl_FragColor=vec4(c,1.);`}
 
           #include <tonemapping_fragment>
@@ -160,12 +195,14 @@ export function installReflections(list,fullView=false,filmMap){
     refs.push({...g,helper,target,transform,localInv:helper.matrixWorld.clone().invert(),tv,glass,metal,lacquer,shader})
   }
   const pair=refs.filter(r=>r.paired)
-  const inner=pair.length===2?makePass(512):null
+  const inner=pair.length===2?makePass(640):null
   const virtual=new T.PerspectiveCamera(),innerVP=new T.Matrix4()
   const main=new Map(),visible=new Map()
 
   // Pass the main drawing.update() "all" flag through when culling is disabled.
-  return function reflect(renderer,scene,cam,drawing,all=false){
+  // `seen(true)` readies the visitor to be looked at from outside, and
+  // `seen(false)` returns them to what their own eyes can see.
+  return function reflect(renderer,scene,cam,drawing,all=false,seen=null){
     let count=0
     const portrait=cam.aspect<1
     const eye=pos.setFromMatrixPosition(cam.matrixWorld)
@@ -189,6 +226,7 @@ export function installReflections(list,fullView=false,filmMap){
         if(!fullView)fitAperture(c,target)
         drawing.update(c,false,fullView?true:ref)
         for(const pane of list)if(!powered(pane))pane.visible=pane===other?.panes[0]
+        seen?.(true)
       }
       // Only the outer pass may sample the freshly rendered inner image.
       // Keep each mirror's ordinary projector intact for the main eye.
@@ -210,6 +248,7 @@ export function installReflections(list,fullView=false,filmMap){
         if(camera.viewport)renderer.state.viewport(camera.viewport)
         throw error
       }finally{
+        seen?.(false)
         if(u){
           u.reflected.value=other.target.texture
           u.reflectorMatrix.value=other.transform

@@ -55,7 +55,7 @@ function perforated(p,axis,start,end,lo,hi,y,h,ids,finish='wall',inward=0,rail=f
 // Full-depth window recess. The low part is a physical barrier as well as the glass.
 function facade(p,room){
   const {z0,z1,y,h,window:w}=room, west=w.side==='west'
-  const x0=west?-.32:w.x,x1=west?w.x:w.x+.32
+  const x0=west?-.32:w.x,x1=west?w.x:w.x+.32+(w.extraDepth??0)
   solid(p,'wall',x0,x1,z0,w.z0,y,y+h)
   solid(p,'wall',x0,x1,w.z1,z1,y,y+h)
   solid(p,'wall',x0,x1,w.z0,w.z1,y,w.sill-.041,false)

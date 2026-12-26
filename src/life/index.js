@@ -6,7 +6,7 @@ export async function populate(world){
   const root=group(world.scene,'Life in H206')
   root.userData.noBake=true
   const [reader,cat]=await Promise.all([student(root),houseCat(root,world)])
-  let time=0,pending=0
+  let time=0,pending=0,coat=null
   const clear={x:0,y:-3,z:0}
   return {root,cat,reader,
     update(dt,eye){
@@ -25,6 +25,17 @@ export async function populate(world){
       time+=dt
       reader(time,eye)
       cat.tick(dt,eye)
+    },
+    // The diffuse floor in Poppy's dark coat stands in for light scattered
+    // between hairs. Tie it to the light in the room. At a constant level the
+    // iris of a dim bedroom opened up on it and turned her pale grey.
+    adapt(exposure){
+      if(!coat){
+        coat=new Map()
+        cat.root.traverse(({material:m})=>{if(m?.emissiveIntensity<.1&&m.emissive?.g)coat.set(m,m.emissiveIntensity)})
+      }
+      const light=Math.min(1,1.45/Math.max(.01,exposure))
+      for(const [m,level] of coat)m.emissiveIntensity=level*light
     },
     reset(seconds=0){time=0;pending=seconds;cat.reset();reader.reset()},
     set visible(v){root.visible=v},

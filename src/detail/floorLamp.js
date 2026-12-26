@@ -144,7 +144,7 @@ export function floorLamp(p,x,z){
   stand(g,metal)
   fitting(g,metal)
   drum(g)
-  const bulb=light(g,0,sourceY,0,0xffe9d4,.508,.059,3.2)
+  const bulb=light(g,0,sourceY,0,0xffd8a6,.606,.059,3.2)
   Object.assign(bulb.userData.source,{direction:[0,1,0],distribution:'drum'})
   lead(g,x,z)
   return g

@@ -332,7 +332,7 @@ export function mattress(parent,id) {
   geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
   geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
   geo.setIndex(index)
-  const pad=mesh(parent,mat('cotton',{color:cotton[id],roughness:.96,vertexColors:true}),geo)
+  const pad=mesh(parent,mat('percale',{color:cotton[id],roughness:.96,vertexColors:true}),geo)
   pad.position.y=bedLift(id)
   pad.name='Mattress in fitted cotton · '+id
   return pad

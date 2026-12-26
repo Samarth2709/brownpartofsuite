@@ -85,13 +85,13 @@ const vec2 emitDisk[${offsets.length}] = vec2[${offsets.length}](
 `
 
 export const areaFunctions=/* glsl */`
-${diskArray}
+uniform vec2 hEmitDisk[${offsets.length}];
 float areaVisibility(int base,vec3 d,vec3 n,float emitter,bool doorsOnly) {
   float lit=0.;
   float size=floor(hTile.z/${bands}.);
   float px=2.*hTile.w/size;
   for(int j=0;j<${offsets.length};j++){
-    vec2 delta=emitDisk[j]*emitter;
+    vec2 delta=hEmitDisk[j]*emitter;
     vec3 ray=d-vec3(delta.x,0.,delta.y);
     int f;
     vec3 q,m;

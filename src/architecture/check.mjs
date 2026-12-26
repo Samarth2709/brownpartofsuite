@@ -136,7 +136,7 @@ for(const r of [L.living,...Object.values(L.rooms)]){
   close(find(x+sign*.03,head-.26,z,0,1,0).point.y,head)
   const pane=find(x-sign*.50,sill+.41,z,sign,0,0)
   assert.equal(pane.object.name,'Sealed glazing')
-  close(pane.point.x,x+sign*.2155)
+  close(pane.point.x,x+sign*(.2155+(r.window.extraDepth??0)))
 }
 console.log('Physical sills, heads and panes checked',Object.keys(L.rooms).length+1)
 

@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { group, mat, mesh } from '../kit.js'
 import { seeded, sheet } from '../common/forms.js'
+import { site } from '../site.js'
 
 let pileMaterial
 function pile() {
@@ -14,7 +15,7 @@ function pile() {
     const loader = new T.TextureLoader()
     function load(channel) {
       const file = 'area-rug-' + channel + '.webp'
-      const tex = loader.load('/surfaces/' + file)
+      const tex = loader.load(site + 'surfaces/' + file)
       tex.name = file
       tex.colorSpace = channel === 'albedo' ? T.SRGBColorSpace : T.NoColorSpace
       tex.anisotropy = 8

@@ -24,7 +24,7 @@ const sections = [
 ]
 
 function sack(g) {
-  const nylon = mat('cotton',{color:0x3f795f,roughness:.71,vertexColors:true})
+  const nylon = mat('percale',{color:0x3f795f,roughness:.71,vertexColors:true})
   const n = section.length, colors = []
   let length = 0
   const arc = [...section,section[0]].map(([z,h],i) => {

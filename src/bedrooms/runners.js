@@ -63,6 +63,18 @@ function spunYarn() {
   return { map:tile(dye), normalMap:tile(relief), mean:sum/(255*n*n) }
 }
 
+// The silver runner is a loose, matted pile. Its strands are close in tone,
+// so hold back some of the dye contrast or it reads as speckled stone.
+let soft
+function matted({map,mean}) {
+  const source = map.image.data, data = new Uint8Array(source.length)
+  for (let i=0; i<data.length; i++) data[i] = i%4===3 ? 255 : 255*mean + .7*(source[i]-255*mean)
+  const texture = map.clone()
+  texture.source = new T.TextureSource({...map.image,data})
+  texture.needsUpdate = true
+  return texture
+}
+
 function shag(color,navy) {
   const base = mat('terry',{color,vertexColors:true})
   if (!base.map) return base
@@ -76,7 +88,8 @@ function shag(color,navy) {
   }) : base.clone()
   finish.normalScale.copy(base.normalScale)
   const {map, normalMap, mean} = yarn ??= spunYarn()
-  finish.map = map
+  finish.map = navy ? map : soft ??= matted(yarn)
+  if (!navy) finish.normalScale.multiplyScalar(1.15)
   finish.normalMap = normalMap
   finish.color.set(color).multiplyScalar(1/mean)
   return finish
@@ -222,9 +235,9 @@ function carpet(parent, name, bounds, nx, nz, color, kind) {
 
 export function runners(parent,id) {
   if (id==='D') {
-    carpet(parent,'Silver wool runner · D',[.848,2.604,1.117,1.792],54,23,0xb6bfc4,'silver')
+    carpet(parent,'Silver wool runner · D',[.848,2.604,1.117,1.792],54,23,0xa3adb5,'silver')
   } else if (id==='C') {
-    carpet(parent,'Navy shag · C',[.657,2.53,.893,2.126],81,57,0x04112c,'navy')
+    carpet(parent,'Navy shag · C',[.657,2.53,.893,2.126],81,57,0x021230,'navy')
     carpet(parent,'Desk carpet · C',[2.756,4.482,.27,2.33],22,28,0x959fae,'desk')
   }
 }

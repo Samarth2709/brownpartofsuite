@@ -1,8 +1,7 @@
-"""Pack only the visible parts of the two licensed models.
+"""Pack the licensed model of the cat.
 
-All coordinates for the student are in metres. The cat keeps its local bind
-space for the procedural skeleton. Images for the body and head of the reader
-are deliberately omitted, only wrist and collar vertex colours survive.
+It keeps its local bind space for the procedural skeleton. People come from
+scripts/people instead.
 """
 from measure import read,root,np,Image,Path,struct,io,json
 from hashlib import sha256
@@ -10,13 +9,11 @@ from urllib.request import urlopen
 import sys
 base='https://mint.gg/free-3d-models/download/'
 sources={
- 'seated':'https://www.innerscene.com/api/library/seated-reading-3d-person-seated-a5ebe9b3/download',
  'tuxedo-cat':base+'tuxedo-cat',
 }
 # The fitting code below depends on the exact topology, mesh order and UVs.
 # A changed source needs a new fit before it can be packed.
 digests={
- 'seated':'c9ed856243aa926e2762a850155b7fa7dbcb11fff4154d84fb2938efec961f5c',
  'tuxedo-cat':'374d1acff92d40029b4289dba1f7d164283e41a0aadcf9852b3517caf243af2f',
 }
 out=Path('public/life');out.mkdir(exist_ok=True,parents=True)
@@ -62,33 +59,6 @@ def save(name,v,u,ind,colors=None):
 def get_rgb(tex,u):
  h,w=tex.shape[:2]
  return tex[(u[:,1]*h).astype(int)%h,(u[:,0]*w).astype(int)%w].astype(float)/255
-def reader():
- for k,p,u,f,im in read('seated'):
-  if k not in (0,20,21):continue
-  x,y,z=p.T
-  # Keep the open collar and real hands. No face, head, eye or other skin texture.
-  if k==0:
-   f=f[np.all((y[f]<1.038)&((z[f]>.24)|((np.abs(x[f])<.131)&(z[f]<.15))),1)]
-  v=p.copy()
-  # Bent arms rest just over the table, above the keyboard. Hip contact at .458.
-  arm=smooth(.633,.678,y)*smooth(.97,.808,y)*smooth(.024,.243,z)*smooth(.108,.181,np.abs(x)+np.maximum(0,z-.2))
-  v[:,1]=y+.0037+.015*smooth(.102,.45,y)+arm*.122
-  v[:,0]=x*(1-.07*smooth(.636,.69,y))
-  v[:,2]+= .044*smooth(.661,1.01,y)*smooth(.238,.051,z)
-  if k==0:
-   # Same neutral treatment on collar and hands. Strip all texture coordinates.
-   col=np.power(get_rgb(im,u),2.2)*[.85,.68,.568]
-   save('wrists',v,u*0,f,col)
-  if k==20:
-   boost=np.array([4.51,3.12,1.946])
-   shirt=np.array([.388,.416,.504])
-   col=shirt+(boost-shirt)*smooth(.607,.571,y)[:,None]
-   save('sweater',v,u,f,col)
-   maps('seated','sweater',11,10)
-  if k==21:
-   save('trainers',v,u,f,np.ones_like(v)*[.1,.19,.29])
-   maps('seated','trainers',13,12)
-reader()
 for k,v,u,f,im in read('tuxedo-cat'):
  col=np.ones_like(v)
  rgb=get_rgb(im,u)

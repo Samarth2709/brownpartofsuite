@@ -4,14 +4,14 @@ import { seeded } from '../common/forms.js'
 import { L } from '../layout.js'
 import { surfaces } from '../materials/surfaces.js'
 
-const [sheetWidth,sheetHeight]=surfaces.veneer
+const [sheetWidth,sheetHeight]=surfaces.cherry
 const quarter=Math.PI/2
 
 export function walnutLeaf(panel,w,height,thick,stain,id){
   const base=mat(stain)
   // Start with the nominal stain, before the browser's albedo-map correction.
-  const color=new T.Color(base.userData.bakeColor).multiply(new T.Color(.84,.74,.82))
-  const finish=mat('walnut',{color:color.getHex(),roughness:base.roughness+.075,vertexColors:true})
+  const color=new T.Color(base.userData.bakeColor).multiply(new T.Color(.84,.74,.68))
+  const finish=mat('cherry',{color:color.getHex(),roughness:base.roughness+.075,vertexColors:true})
   const rand=seeded(997*id.charCodeAt(0))
   const {hinge,swing}=L.doors[id]
   const radius=.0027, end=.0015, x=(w-.007)/2-radius, z=thick/2-radius

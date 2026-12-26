@@ -3,12 +3,17 @@ import {leafContacts,leafFunctions} from './contacts.js'
 import {reflectionArray} from './environment.js'
 import {glossFields,glossFunctions} from './gloss.js'
 import {residentShadows,residentFunctions} from './residents.js'
+import {figureFunctions} from './figures.js'
+import {allLimbs,bodyLimbs,limbFunctions} from './limbs.js'
+import {fleshFunctions,fleshLight} from './flesh.js'
+import {visitorShade,visitorFunctions} from './visitor.js'
 import * as T from 'three'
 import { barriers, fullyBlocked, sweptDoors, crossesDoor } from './occluders.js'
 import { bakeFormat, collect, sky, daylight, sunDir, eastSky } from './scene.js'
 import { splitBytes } from './probes.js'
 import { batch, batchDoors } from './batch.js'
 import { shadowCache, shadowFunctions } from './shadow.js'
+import { site } from '../site.js'
 
 function texture3(bytes, x, y, z) {
   const t = new T.Data3DTexture(bytes, x, y, z)
@@ -18,19 +23,19 @@ function texture3(bytes, x, y, z) {
 }
 
 async function readBake(path, data, renderer, hingeNodes) {
-  const read = async file => {
-    const response = await fetch(path + file, {cache: 'no-store'})
+  const read = async (file, cache) => {
+    const response = await fetch(path + file, {cache})
     if (!response.ok) throw new Error('Missing H206 lighting. Run node scripts/bake/index.mjs --fast')
     return response
   }
-  const manifest = await (await read('lighting.json')).json()
+  const manifest = await (await read('lighting.json', 'no-store')).json()
   const { signature, staticCorners, width, height, dimensions: [x,y,z], origin, step,
     captures, envSize, format } = manifest
   if (format !== bakeFormat || signature !== data.signature || staticCorners !== data.staticCorners) {
     throw new Error('Stale H206 lighting (' + signature + ' vs ' + data.signature +
       '). Rebuild with node scripts/bake/index.mjs --fast')
   }
-  const stream = (await read('radiance.bin.gz?v=' + signature)).body
+  const stream = (await read('radiance.bin.gz?v=' + signature, 'default')).body
   const buffer = await new Response(stream.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
   let offset = 0
   const bytes = count => { const b = new Uint8Array(buffer, offset, count); offset += count; return b }
@@ -193,15 +198,17 @@ uniform highp sampler3D hCells;
   uniform sampler2D hMap, hOcclusion;
   uniform int hAnchorBase;
   #ifdef H_SURFACE
-    varying vec2 hUV;
+    // At an edge covering half a pixel, stay inside the patch. Its neighbour
+    // in the atlas may belong to a brighter room.
+    centroid varying vec2 hUV;
     #ifdef H_TRANSFER
       uniform sampler2D hTransfer;
-      varying vec4 hSoftChange;
+      centroid varying vec4 hSoftChange;
     #endif
-    varying vec4 hSoftLight;
-    varying vec4 hSoftCover;
+    centroid varying vec4 hSoftLight;
+    centroid varying vec4 hSoftCover;
     #ifdef H_CURVED
-      varying vec4 hFixed0,hFixed1;
+      centroid varying vec4 hFixed0,hFixed1;
     #endif
     #ifdef H_MASK
       uniform highp sampler2DArray hMask;
@@ -284,7 +291,18 @@ const illuminate = /* glsl */`
 vec3 hNormal = normalize(geometryNormal * mat3(viewMatrix));
 vec3 hSurface = normalize(nonPerturbedNormal * mat3(viewMatrix));
 vec3 hEye = normalize(cameraPosition - hWorld);
-vec3 hReflect = reflect(-hEye, hNormal);
+// A satin coat blurs the room over a wider angle than its roller marks turn.
+// Reflect from the plane of the wall there, with the finish averaged over
+// some 40 mm. Otherwise plaster beside a window breaks into bright grains
+// when it is seen edge on.
+float hBlur = material.roughness;
+#ifdef USE_ROUGHNESSMAP
+  float hFinish = H_COAT * textureLod(roughnessMap, vRoughnessMapUv, 5.).g;
+  hBlur = mix(hBlur, hFinish, smoothstep(.34,.5,hFinish));
+#endif
+vec3 hCoat = normalize(mix(hNormal, hSurface, smoothstep(.34,.58,hBlur)));
+vec3 hReflect = reflect(-hEye, hCoat);
+material.dfg = texture2D(dfgLUT, vec2(hBlur, clamp(dot(hCoat,hEye),0.,1.))).rg;
 #ifdef H_BAKED
   vec3 coord = (hWorld + hSurface * (.56 * hGrid.w) - hGrid.xyz) / hGrid.w;
   vec3 grid = (clamp(coord, vec3(0.), hDims.xyz - 1.) + .5) / hDims.xyz;
@@ -313,8 +331,16 @@ vec3 hReflect = reflect(-hEye, hNormal);
   #else
     float openness = 1.;
     // Circuit colours have already been resolved for each lobe.
-    vec3 s = step(vec3(0.),-hNormal);
-    vec3 w = hNormal * hNormal;
+    vec3 hSee = hNormal;
+    #ifdef H_PERSON
+      // Skin beside an arm or under a chin finds its light to the open side.
+      hSee = normalize(hNormal + .6*hShade.xyz);
+      personOpen = min(personOpen,hShade.w)*sqrt(max(personOpen,hShade.w));
+      openness = personOpen;
+      aperture = personOpen;
+    #endif
+    vec3 s = step(vec3(0.),-hSee);
+    vec3 w = hSee * hSee;
     vec4 incident = hProbe(grid, s.x) * w.x + hProbe(grid, 2.+s.y) * w.y + hProbe(grid, 4.+s.z) * w.z;
   #endif
   #ifdef H_TRANSFER
@@ -337,6 +363,21 @@ vec3 hReflect = reflect(-hEye, hNormal);
     diffuseGI*=nearContact;
     openness*=nearContact;
   #endif
+  #ifndef H_SELF
+    diffuseGI*=1.-hVisitorCover(hWorld,hSurface);
+  #endif
+  #if defined(H_FIGURES) && !defined(H_PERSON)
+    float touched=hTouch(hWorld,hSurface);
+    diffuseGI*=touched;
+    openness*=touched;
+  #endif
+  #ifdef H_PERSON
+    diffuseGI=incident.rgb*hBounce+skyTerm;
+    #ifndef H_SELF
+      diffuseGI*=1.-hVisitorCover(hWorld,hSurface);
+    #endif
+    diffuseGI*=personBounce(personOpen,material.diffuseContribution);
+  #endif
   irradiance += diffuseGI;
   // The diffuse integral already includes visibility. Recover only some of
   // the near-contact detail softened by denoising. Suppress room reflections
@@ -350,11 +391,11 @@ vec3 hReflect = reflect(-hEye, hNormal);
       (1.-smoothstep(.002,.008,abs(hPlane-hWorld.y)));
     if(fieldWeight>.999) localReflection=hGloss(hWorld,hReflect);
     else {
-      localReflection=hRadiance(grid,hWorld,hReflect,material.roughness);
+      localReflection=hRadiance(grid,hWorld,hReflect,hBlur);
       if(fieldWeight>0.)localReflection=mix(localReflection,hGloss(hWorld,hReflect),fieldWeight);
     }
   #else
-    localReflection = material.roughness >= .82 ? roughRoom : hRadiance(grid, hWorld, hReflect, material.roughness);
+    localReflection = hBlur >= .82 ? roughRoom : hRadiance(grid, hWorld, hReflect, hBlur);
   #endif
   // Direct GGX highlights are independently shadowed. The probe covers
   // only the reflected room. Occlude it where the reflected lobe sees a
@@ -377,7 +418,7 @@ vec3 hReflect = reflect(-hEye, hNormal);
     float glossEdge=1.-clamp(dot(hNormal,hEye),0.,1.);
     float coatFresnel=finish*(.04+.96*pow(glossEdge,5.));
   #endif
-  radiance += mix(localReflection, roughRoom, smoothstep(.31,.82,material.roughness))
+  radiance += mix(localReflection, roughRoom, smoothstep(.31,.82,hBlur))
     * radianceWeight;
 #else
   // Geometry preview only. No preview ambient term survives a real bake.
@@ -387,6 +428,17 @@ vec3 hReflect = reflect(-hEye, hNormal);
 material.multiScatteringCompensation = 1. + material.specularColorBlended *
   (1. / max(.001, material.dfg.x + material.dfg.y) - 1.);
 mat2 spin = hRotation();
+#ifdef H_SOFT
+{
+  // Skin and hair also take light that arrives past the edge of their form.
+  float seen = sunVisibility(hWorld, hDir, spin), roomSeen = seen, spread = .0001;
+  if (seen > 0.) {
+    vec3 light = hDaylight;
+    directLight.direction = mat3(viewMatrix) * hDir;
+    ${fleshLight}
+  }
+}
+#else
 if (dot(hSurface, hDir) > .0) {
   float vis = sunVisibility(hWorld, hSurface, spin);
   if (vis > .0) {
@@ -396,6 +448,7 @@ if (dot(hSurface, hDir) > .0) {
       geometryClearcoatNormal, material, reflectedLight);
   }
 }
+#endif
 ivec3 dims = textureSize(hCells,0);
 dims.z /= hLayers;
 ivec3 cell = clamp(ivec3((hWorld - hCellBox.xyz) / hCellBox.w), ivec3(0), dims-1);
@@ -412,7 +465,13 @@ for (int k=0; k<H_LIST_SIZE; k++) {
   vec4 power = texelFetch(hSources,ivec2(1,id),0);
   vec3 toward = fixture.xyz - hWorld;
   float d2 = dot(toward,toward);
-  if (d2 >= power.w*power.w || dot(toward,hSurface) <= 0. || dot(toward,hNormal) <= 0.) continue;
+  #ifdef H_SOFT
+    vec3 hFacing=normalize(toward);
+    if (d2 >= power.w*power.w || dot(hFacing,hSurface) < H_ROUND) continue;
+  #else
+    vec3 hFacing=hSurface;
+    if (d2 >= power.w*power.w || dot(toward,hSurface) <= 0. || dot(toward,hNormal) <= 0.) continue;
+  #endif
   vec4 axis = texelFetch(hSources,ivec2(2,id),0);
   bool opal=axis.w>=24.;
   bool recessed=!opal && axis.w>=16.;
@@ -432,7 +491,13 @@ for (int k=0; k<H_LIST_SIZE; k++) {
   // finite bulb softens the transition through the two open rims.
   if (drum) profile=.105+.895*smoothstep(-.112,.112,abs(c)-(c>0.?.493:.639));
   float falloff = pow2(1. - pow2(d2 / (power.w*power.w))) / (d2 + fixture.w*fixture.w);
-  if (max3(power.rgb) * falloff * profile < .0005) continue;
+  // A person traces every lamp's shadow, where the room has most of them baked.
+  // They skip the lamps too faint to change a pixel.
+  #ifdef H_PERSON
+    if (max3(power.rgb) * falloff * profile < .004) continue;
+  #else
+    if (max3(power.rgb) * falloff * profile < .0005) continue;
+  #endif
   #if defined(H_MASK) && defined(H_SURFACE)
     float visibility;
     bool detail = hBRDF.z > .5 || !gl_FrontFacing;
@@ -450,14 +515,34 @@ for (int k=0; k<H_LIST_SIZE; k++) {
       visibility *= pointVisibility(id,-toward,hSurface,fixture.w,spin,!detail);
     }
   #else
-    float visibility = pointVisibility(id,-toward,hSurface,fixture.w,spin,false);
+    float visibility = pointVisibility(id,-toward,hFacing,fixture.w,spin,false);
   #endif
   if (visibility <= 0.) continue;
+  float roomSeen = visibility;
+  #ifdef H_FIGURES
+    visibility *= hFigureVisibility(id,hWorld,toward,fixture);
+  #elif defined(H_BAKED) && !defined(H_SELF)
+    visibility *= hVisitorVisibility(hWorld,toward,fixture.w);
+  #endif
   #ifdef H_ACTORS
     visibility *= hActorVisibility(id,hWorld,fixture);
     visibility *= .6+.4*nearContact;
   #endif
+  #if defined(H_BAKED) && defined(H_FIGURES) && !defined(H_PERSON)
+    visibility *= .3+.7*touched;
+  #endif
   directLight.direction = mat3(viewMatrix) * toward * inversesqrt(max(.000001,d2));
+  #ifdef H_SOFT
+  {
+    vec3 light = power.rgb * (falloff * profile);
+    float seen = visibility, spread = fixture.w*fixture.w / (d2+fixture.w*fixture.w);
+    ${fleshLight}
+  }
+  continue;
+  #endif
+  #ifdef H_PERSON
+    visibility *= mix(1.,personOpen,personHush);
+  #endif
   directLight.color = power.rgb * (visibility * falloff * profile);
   // The image of a nearby lamp has a soft rim and a finite centre. Average
   // the GGX normal distribution over its apparent disc in the half-vector
@@ -486,10 +571,10 @@ for (int k=0; k<H_LIST_SIZE; k++) {
 }
 `
 
-function patch(m, uniforms, baked, merged, surface = false) {
+function patch(m, uniforms, baked, merged, surface = false, self = false) {
   const old = m.onBeforeCompile
   const key = m.customProgramCacheKey() + '/' + (m.userData.occlusionPower ?? 1) + '/' + !!uniforms.hContactField + '/' + !!uniforms.hCoating
-  m.customProgramCacheKey = () => key + 'h206/' + +baked + '/' + +merged + '/' + +surface + '/' + uniforms.hLayers.value + '/' + !!uniforms.hMask + '/' + !!uniforms.hTiles + '/' + !!uniforms.hActors + '/' + !!uniforms.hTransfer + '/' + !!uniforms.hCurved
+  m.customProgramCacheKey = () => key + 'h206/' + +baked + '/' + +merged + '/' + +surface + '/' + uniforms.hLayers.value + '/' + !!uniforms.hMask + '/' + !!uniforms.hTiles + '/' + !!uniforms.hActors + '/' + !!uniforms.hTransfer + '/' + !!uniforms.hCurved + '/' + +self + '/' + (m.userData.person ?? '')
   m.onBeforeCompile = function(shader, renderer) {
     old.call(this, shader, renderer)
     Object.assign(shader.uniforms, uniforms)
@@ -497,6 +582,22 @@ function patch(m, uniforms, baked, merged, surface = false) {
     // Keep the full cell capacity so no nearby lamp vanishes on a boundary.
     shader.defines.H_LIST_SIZE = uniforms.hLayers.value * 4
     if (baked) shader.defines.H_BAKED = 1
+    // The visitor's own body is not shaded by the shape that stands in for it.
+    if (self) shader.defines.H_SELF = 1
+    // Skin, hair, cloth or eyes. See flesh.js for what sets them apart.
+    const person = baked && m.userData.person
+    if (person) {
+      shader.defines.H_PERSON = 1
+      shader.defines.H_LIMBS = person === 'hands' ? allLimbs : bodyLimbs
+      if (person === 'flesh' || person === 'hands') shader.defines.H_FLESH = 1
+      if (person === 'hair') shader.defines.H_HAIR = 1
+      if (shader.defines.H_FLESH || shader.defines.H_HAIR) shader.defines.H_SOFT = 1
+      shader.defines.H_ROUND = person === 'hair' ? '-.9' : '-.72'
+    }
+    // How far a shadow test starts from the surface. Cloth and skin move
+    // against each other, so a person needs more than furniture does.
+    if (baked && uniforms.hFigureViews) shader.defines.H_FIGURES = 1
+    shader.defines.H_SKIN = person ? '.011' : '.004'
     if (uniforms.hCoating) {
       shader.defines.H_GLOSS = 1
       shader.uniforms.hClearFinish = { value: m.userData.clearFinish ?? 0 }
@@ -510,27 +611,30 @@ function patch(m, uniforms, baked, merged, surface = false) {
     if (uniforms.hMask && uniforms.hTiles) shader.defines.H_PAGES = 1
     if (surface && uniforms.hTransfer) shader.defines.H_TRANSFER=1
     if (surface && uniforms.hCurved) shader.defines.H_CURVED=1
-    shader.vertexShader = 'varying vec3 hWorld;\n' +
+    shader.vertexShader = 'varying vec3 hWorld;\n' + (person ? limbFunctions : '') +
       (uniforms.hContactField ? 'varying vec3 hHinge;\n' : '') +
       (merged ? 'attribute vec3 brdf; varying vec3 hBRDF;\n' : '') +
       (surface && baked ? `attribute vec2 giUV;
-        varying vec2 hUV;
-        varying vec4 hSoftLight;
-        varying vec4 hSoftCover;
+        centroid varying vec2 hUV;
+        centroid varying vec4 hSoftLight;
+        centroid varying vec4 hSoftCover;
         uniform sampler2D hMap,hOcclusion;
         #ifdef H_CURVED
-          varying vec4 hFixed0,hFixed1;
+          centroid varying vec4 hFixed0,hFixed1;
           uniform highp sampler2DArray hMask;
           uniform int hCurved,hFirstSmooth;
         #endif
         #ifdef H_TRANSFER
-          varying vec4 hSoftChange;
+          centroid varying vec4 hSoftChange;
           uniform sampler2D hTransfer;
         #endif
       ` : '') +
       shader.vertexShader.replace('#include <project_vertex>', `
         #include <project_vertex>
         hWorld = (modelMatrix * vec4(transformed,1.)).xyz;
+        #ifdef H_PERSON
+          hShade = hEnclosure(hWorld,normalize(transformedNormal*mat3(viewMatrix)));
+        #endif
         #ifdef H_LEAF_CONTACT
           hHinge = transformed;
         #endif
@@ -568,19 +672,42 @@ function patch(m, uniforms, baked, merged, surface = false) {
             #endif
           }
         ` : ''}`)
-    shader.fragmentShader = functions + shadowFunctions + residentFunctions + leafFunctions + glossFunctions +
+    shader.fragmentShader = functions + shadowFunctions + visitorFunctions + figureFunctions + residentFunctions + leafFunctions + glossFunctions +
+      (person ? 'varying vec4 hShade;\n' + fleshFunctions : '') +
       (merged ? 'varying vec3 hBRDF;\n' : '') +
       shader.fragmentShader
         .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' +
           (merged ? 'roughnessFactor *= hBRDF.x; metalnessFactor *= hBRDF.y;' : ''))
-        .replace('#include <lights_fragment_maps>', illuminate)
+        // People's shadows are looked up first, while the shader has little
+        // else to remember. Among its lamps the same reads double the frame.
+        .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
+          #ifdef H_FIGURES
+            hFigureLook(hWorld,inverseTransformDirection(nonPerturbedNormal,viewMatrix),hRotation(),H_SKIN);
+          #endif`)
+        .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+          #ifdef USE_NORMALMAP
+          {
+            // Relief finer than a pixel cannot be drawn as separate glints.
+            // Widen the lobe by the change of normal across the pixel, so
+            // plaster and tile edges keep their sheen without sparkling.
+            vec3 across=dFdx(normal), down=dFdy(normal);
+            float spread=min(.25*(dot(across,across)+dot(down,down)),.022);
+            material.roughness=min(1.,sqrt(sqrt(pow4(material.roughness)+spread)));
+          }
+          #endif`)
+        .replace('#include <lights_fragment_maps>', illuminate.replace('H_COAT',merged?'roughness*hBRDF.x':'roughness'))
         .replace('#include <opaque_fragment>', `
           #ifdef H_GLOSS
             // Reflection and transmitted substrate share the same energy.
             outgoingLight=mix(outgoingLight,localReflection,coatFresnel);
           #endif
           #include <opaque_fragment>
-          #ifdef OPAQUE
+          #ifdef H_PERSON
+            // Too rough for traced reflections, so they leave people alone.
+            #ifdef OPAQUE
+              gl_FragColor.a=1.;
+            #endif
+          #elif defined(OPAQUE)
             gl_FragColor.a=material.roughness*(metalnessFactor>.56?-1.:1.);
           #endif
         `)
@@ -593,7 +720,7 @@ export async function setupLighting(renderer, scene, camera, lights, options = {
   const hingeNodes=[]
   scene.traverse(n=>{if(n.userData.door)hingeNodes.push(n)})
   hingeNodes.push(...data.folds)
-  const bake = options.preview ? null : await readBake(options.path ?? '/gi/', data, renderer, hingeNodes)
+  const bake = options.preview ? null : await readBake(options.path ?? site + 'gi/', data, renderer, hingeNodes)
   renderer.outputColorSpace = T.SRGBColorSpace
   renderer.toneMapping = T.ACESFilmicToneMapping
   renderer.toneMappingExposure = options.exposure ?? (options.preview ? 1.95 : 1.45)
@@ -601,15 +728,17 @@ export async function setupLighting(renderer, scene, camera, lights, options = {
   const doors = batchDoors(data.moving)
   const moving = [...doors.draws.map(node => ({node})), ...doors.loose]
   const planes = barriers(data.surfaces)
+  const circuits = {value:new T.Vector3(1,1,1)}
   const cache = shadowCache(renderer, draws, moving, data.sources, options, planes)
-  const residents=bake && options.occupantLight!==false ? residentShadows(renderer,scene.getObjectByName('Life in H206'),data.sources,camera) : null
+  const residents=bake && options.occupantLight!==false ? residentShadows(renderer,scene.getObjectByName('Life in H206'),data.sources,camera,planes,circuits) : null
+  const visitor=visitorShade()
   const sweeps = bake?.uniforms.hMask ? sweptDoors(doors) : null
   if (bake && (!sweeps || options.masks === false)) delete bake.uniforms.hMask
   if(bake && (options.liveCurves || !bake.uniforms.hMask))delete bake.uniforms.hCurved
   const uniforms = {
-    hBounce: {value: 1}, hCircuits:{value:new T.Vector3(1,1,1)}, hSky: {value: new T.Vector3(...sky)}, hEastSky: {value: new T.Vector3(...eastSky)},
+    hBounce: {value: 1}, hCircuits:circuits, hSky: {value: new T.Vector3(...sky)}, hEastSky: {value: new T.Vector3(...eastSky)},
     hDaylight: {value: new T.Vector3(...daylight)}, hDir: {value: sunDir},
-    ...lightLists(data.sources, draws, planes, bake?.uniforms.hMask && sweeps,bake?.uniforms.hCurved && bake.palettes,cache.first,bake?.anchorsData), ...cache.uniforms, ...bake?.uniforms, ...residents?.uniforms
+    ...lightLists(data.sources, draws, planes, bake?.uniforms.hMask && sweeps,bake?.uniforms.hCurved && bake.palettes,cache.first,bake?.anchorsData), ...cache.uniforms, ...bake?.uniforms, ...residents?.uniforms, ...visitor.uniforms
   }
   for (const m of materials) {
     const field=bake?.fields[m.userData.field-1]
@@ -620,8 +749,14 @@ export async function setupLighting(renderer, scene, camera, lights, options = {
     patch(material,contact?{...uniforms,...contact}:uniforms,!!bake,true)
   }
   const mobile = new Map()
+  // People keep their own materials, which light() below adopts in place.
+  const seated = new Set()
+  function belongs(node) {
+    for (let n = node; n; n = n.parent) if (n.userData.figure) return seated.add(n)
+    return false
+  }
   for (const node of new Set([...doors.loose.map(s => s.node), ...data.extras])) {
-    if (node.userData.mirror || !node.material.isMeshStandardMaterial) continue
+    if (node.userData.mirror || !node.material.isMeshStandardMaterial || belongs(node)) continue
     const src = node.material
     if (!mobile.has(src)) {
       const material = src.clone()
@@ -641,7 +776,7 @@ export async function setupLighting(renderer, scene, camera, lights, options = {
       m.onBeforeCompile = shader => {
         shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', `
           vec3 normalWS = geometryNormal * mat3(viewMatrix);
-          irradiance += vec3(1.5,2.25,3.75) * (1. + .43 * normalWS.y)
+          irradiance += vec3(1.66,2.25,2.62) * (1. + .43 * normalWS.y)
                      + vec3(.9,.86,.8) * max(.0,dot(normalWS,vec3(-.72,.67,.14)));
           radiance += vec3(.43,.55,.73);`)
       }
@@ -649,6 +784,23 @@ export async function setupLighting(renderer, scene, camera, lights, options = {
     }
     node.material = outside.get(src)
   }
+  // Figures that arrive after loading. They use the same probes, lamps and
+  // shadows as the residents. `self` marks the visitor's own body.
+  const lit = new WeakSet()
+  function light(root, self = false) {
+    // A whole person also shades their own skin and throws a shadow.
+    const limbs = root.userData.figure && residents?.figures.adopt(root,self)
+    const own = limbs ? {...uniforms,hLimbs:limbs} : uniforms
+    root.traverse(node => {
+      for (const m of [node.material].flat()) {
+        if (!m?.isMeshStandardMaterial || lit.has(m)) continue
+        lit.add(m)
+        if (!limbs) delete m.userData.person
+        patch(m, own, !!bake, false, false, self)
+      }
+    })
+  }
+  for (const root of seated) light(root)
   const lamps = [...mobile.values()].filter(m=>m.userData.circuit).map(m=>[m,m.emissiveIntensity])
   const stats = {
     baked: !!bake, smoothShadows: !!bake?.uniforms.hCurved, maskedShadows: !!bake?.uniforms.hMask, signature: data.signature,
@@ -657,13 +809,14 @@ export async function setupLighting(renderer, scene, camera, lights, options = {
     dynamic: data.moving.length, doorBatches: moving.length, shadows: cache.stats, openings:bake?.openings?.stats, residents: residents?.stats, bake: bake?.manifest, indirect: true
   }
   return {
-    stats, batches: draws,
+    stats, batches: draws, visitor: visitor.follow, light,
     update() {
       for(const part of data.folds)part.userData.fold.follow(camera.position)
       bake?.openings?.update(uniforms.hCircuits.value)
       bake?.contacts?.update()
       cache.update()
       residents?.update()
+      visitor.fit(residents?.figures.stance())
     },
     setCircuits(wash,desk,bedB=1) {
       const levels=uniforms.hCircuits.value.set(wash,desk,bedB)

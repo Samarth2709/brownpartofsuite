@@ -13,23 +13,26 @@ function finish(){
   const normal=new Uint8ClampedArray(size*4).fill(255)
   const rough=new Uint8ClampedArray(size*2)
   for(let j=0;j<height;j++){
-    // The rolled edge and the crown of each coin are polished by shoes.
+    // Shoes polish the rolled edge and the crown of each coin. At 0:24 both
+    // mirror the landing lamp as short bright glints that slide with the eye.
     const roll=Math.max(0,1-Math.abs(j-215)/47)
     let streak=0
     for(let i=0;i<width;i++){
       const k=j*width+i
-      let nx=0,ny=0,cap=0
+      let nx=0,ny=0,cap=0,rim=0
       if(j>=insert&&j<insert+coinRows*pitch){
         const x=i%pitch-15.5,y=(j-insert)%pitch-15.5
-        const r=Math.sqrt(x*x+y*y), t=T.MathUtils.clamp((r-5)/3.5,0,1)
-        cap=1-t*t*(3-2*t)
-        // Gradient of a 0.48 mm raised disc with a radiused shoulder.
-        const slope=.48*6*t*(1-t)/(3.5*r)
+        const r=Math.sqrt(x*x+y*y), t=T.MathUtils.clamp((r-4.6)/3.4,0,1)
+        cap=1-t*t*(3-2*t);rim=4*t*(1-t)
+        // Gradient of a 0.72 mm raised disc with a radiused shoulder. The
+        // steps in view from the lobby are 10 to 15 degrees off the mirror
+        // angle, so it is the shoulders that flash and not the flat caps.
+        const slope=.72*6*t*(1-t)/(3.4*r)
         nx=x*slope;ny=y*slope
       }
       const grain=rand()-.5
       streak=streak*.94+grain
-      let tint=4*grain+.8*streak+1.8*cap, gloss=94-27*roll-23*cap+9*grain+2*streak
+      let tint=4*grain+.8*streak+1.8*cap, gloss=86-46*roll-48*Math.min(1,cap+rim)+9*grain+2*streak
       // The exposed undercoat along the C/D transition at 3:25. This
       // narrow part of the strip is used only on that landing's top edge.
       if(j>438){
@@ -39,7 +42,7 @@ function finish(){
         else if(j>460&&j<479)tint-=21+3*streak
         else if(Math.abs(j-483)<1.8+chip)tint+=31
       }
-      color[4*k]=96+tint; color[4*k+1]=105+tint; color[4*k+2]=109+tint
+      color[4*k]=93+tint; color[4*k+1]=105+tint; color[4*k+2]=109+tint
       const scale=127.5/Math.sqrt(1+nx*nx+ny*ny)
       normal[4*k]=127.5+nx*scale+1.8*grain
       normal[4*k+1]=127.5+ny*scale+1.8*(rand()-.5)
@@ -69,7 +72,7 @@ function finish(){
     t.magFilter=T.LinearFilter
     t.minFilter=T.LinearMipmapLinearFilter
     t.generateMipmaps=true
-    t.anisotropy=4
+    t.anisotropy=8
     t.needsUpdate=true
     return t
   }
@@ -92,14 +95,17 @@ function section(s,i){
     const a=k*Math.PI/10
     path.push([-39+31*Math.sin(a),-rise+31*(1-Math.cos(a)),18*k,9*k,.93+.04*k/5])
   }
-  // A fine recessed joint under the skirt, then the return below the roll.
-  path.push([-8,-.5*rise,90,106,1],[-8,-44,90,161,.97],[-6.9,-42.8,90,162,.56],[-8,-41.6,90,164,.94],
-    [-8,-26,90,179,1],[-8.6,-23.7,123,181,.92],[-15.9,-20.8,147,188,.9],
-    [-17.5,-19.3,119,190,.97],[-18,-17.4,90,192,1])
-  for(let k=5;k>=0;k--){
+  // The riser runs up into the nosing in one soft curve. At 0:24 there is no
+  // joint or shadow line between them.
+  path.push([-8,-.5*rise,90,106,1],[-8,-62,90,147,1],[-8.8,-51,98,158,.99],
+    [-11.2,-39,103,170,.985],[-14.2,-28.5,107,180,.985],[-16.9,-20.4,104,187,.99],[-18,-13.6,92,192,1])
+  for(let k=5;k>=2;k--){
     const a=k*Math.PI/10
-    path.push([-11-7*Math.sin(a),-5.8+7*Math.cos(a),18*k,215-2.3*k,1.05])
+    path.push([-11.8-6.2*Math.sin(a),-6.8+6.2*Math.cos(a),18*k,215-2.3*k,1.05])
   }
+  // Feet have rounded the front of the step. At 0:24 and 0:41 this soft
+  // shoulder, not the level tread, holds the broad patch of lamp light.
+  path.push([-10.6,-.55,20,217,1.05],[-3.6,.55,12.5,223,1.05],[5,1.1,6,231,1.04])
   if(last){
     // The landing has a plain 38 mm transition overlapping the wood deck.
     const worn=s.to==='cd'

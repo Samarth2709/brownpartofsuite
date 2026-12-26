@@ -40,7 +40,7 @@ function build(parent,d) {
   const pivot=group(frame,'Hinged door · '+id,pivotX,0,hingeZ)
   const panel=group(pivot,'Leaf · '+id,-pivotX,0,-normal*.028)
   const thick=.044,height=h-.013
-  const stain=bed&&'EF'.includes(id)?mat('walnut',{color:0xa4491e,roughness:.245}):'walnut'
+  const stain=bed&&'EF'.includes(id)?mat('cherry',{color:0xa4491e,roughness:.245}):'cherry'
   if(bed)walnutLeaf(panel,w,height,thick,stain,id)
   else if(main)entryLeaf(panel,w,height,thick)
   else enamelLeaf(panel,w,height,thick,id)

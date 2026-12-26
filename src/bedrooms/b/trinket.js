@@ -83,8 +83,8 @@ function viewer(p) {
   }
 }
 
-export function trinket(p) {
-  const ornament = group(p, 'B windowsill trinket', 4.930, 1.010, 1.115, -.970)
+export function trinket(p,sill) {
+  const ornament = group(p, 'B windowsill trinket', 4.930, sill, 1.115, -.970)
   casework(ornament)
   controls(ornament)
   viewer(ornament)

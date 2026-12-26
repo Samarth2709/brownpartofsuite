@@ -38,9 +38,9 @@ function stations(id,half,upper) {
     : [[-half*.55],[0],[half*.55]]
 }
 
-function timber(p,id,W,upper) {
+function timber(p,id,W,upper,setback=0) {
   const profile=upper ? deck : apron, half=W*500, front=upper ? 45 : 42
-  const end=half+(upper ? 9 : 7), back=upper ? -235 : -.4
+  const end=half+(upper ? 9 : 7), back=upper ? -235-setback*1000 : -.4
   const radius=4.2, steps=id ? 2 : 3
   const cuts=stations(id,half,upper), phase=id ? (id.charCodeAt(0)-64)*287 : 173
   const pos=[], normals=[], tex=[], colors=[], indices=[]
@@ -142,7 +142,7 @@ function timber(p,id,W,upper) {
 
 export function windowBoard(p,r,W,H) {
   const board=group(p,'Jointed window board')
-  timber(board,r.id,W,true)
+  timber(board,r.id,W,true,r.window.extraDepth)
   timber(board,r.id,W,false)
   return board
 }

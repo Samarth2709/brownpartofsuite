@@ -1,13 +1,14 @@
 import * as T from 'three'
 import {group} from '../kit.js'
 import {seeded} from '../common/forms.js'
+import {site} from '../site.js'
 
 const loader=new T.TextureLoader()
 export const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 export const ease=(a,b,t)=>T.MathUtils.smoothstep((t-a)/(b-a),0,1)
 export const mix=(a,b,t)=>a+(b-a)*t
 function texture(file,srgb=false){
-  const map=loader.load('/life/'+file+'.jpg')
+  const map=loader.load(site+'life/'+file+'.jpg')
   map.name=file;map.flipY=false
   map.wrapS=map.wrapT=T.RepeatWrapping
   map.anisotropy=4
@@ -15,8 +16,7 @@ function texture(file,srgb=false){
   return map
 }
 export async function loadBody(file,roughness=.85){
-  const skin=file==='wrists'
-  const request=await fetch('/life/'+file+'.mesh')
+  const request=await fetch(site+'life/'+file+'.mesh')
   if(!request.ok)throw new Error('Missing figure '+file)
   const data=await request.arrayBuffer()
   const [n,k]=new Uint32Array(data,0,2)
@@ -29,11 +29,8 @@ export async function loadBody(file,roughness=.85){
   geo.setIndex(new T.BufferAttribute(new Uint16Array(data,8+32*n,k),1))
   geo.computeVertexNormals()
   const m=new T.MeshStandardMaterial({vertexColors:true,roughness,metalness:0})
-  if(!skin){
-    m.map=texture(file,true);m.normalMap=texture(file+'-n')
-    m.normalScale.set(.61,-.61)
-  }
-  if(file==='sweater'||skin)m.side=T.DoubleSide
+  m.map=texture(file,true);m.normalMap=texture(file+'-n')
+  m.normalScale.set(.61,-.61)
   if(file==='poppy'){
     // Grey tuxedo markings. Retain the white bib and give the dark hair
     // a small diffuse floor so that it reads under the high-contrast lights.
@@ -138,10 +135,21 @@ export function fuzz(asset,count,scale=1){
     if(m.name==='poppy'&&z>.79&&y>.3)continue
     const up=V(f(n,0),f(n,1),f(n,2)).normalize()
     const dir=V(.4*(random()-.5),-.26+.43*(random()-.5),-.4+.5*(random()-.5))
-    dir.addScaledVector(up,-dir.dot(up)).addScaledVector(up,.37).normalize()
+    // Longer guard hairs on the cheeks, bib and tail break up the smooth
+    // silhouette. Comb the cheek fur outwards, the socks down the leg and
+    // the tips on the ears upwards instead of brushing everything back.
+    const face=ease(.52,.74,z)*ease(.2,.38,y)
+    const ear=ease(.56,.73,y),leg=ease(-.14,-.38,y)
+    const tail=ease(-.54,-.68,z),bib=ease(.41,.66,z)*ease(.19,.02,y)*(1-leg)
+    const ruff=face*ease(.09,.19,Math.abs(x))*(1-ear)
+    dir.x+=face*x*2
+    dir.y+=.25*face+.67*ear+.19*tail-.41*leg-.43*bib
+    dir.z+=.27*leg+.31*bib
+    dir.addScaledVector(up,-dir.dot(up)).addScaledVector(up,.34+.105*ruff).normalize()
     const X=V(x,y,z).addScaledVector(up,-.003)
-    const Y=X.clone().addScaledVector(dir,(.008+random()*.025)*scale)
-    const width=V().crossVectors(up,dir).normalize().multiplyScalar(.0028*scale)
+    const length=(.008+random()*.025)*scale*(1+.65*ruff+.41*bib+.53*tail-.33*leg)
+    const Y=X.clone().addScaledVector(dir,length)
+    const width=V().crossVectors(up,dir).normalize().multiplyScalar((.003+.001*ruff)*scale)
     position.push(...X.clone().add(width).toArray(),...X.sub(width).toArray(),...Y.toArray())
     const adj=.8+random()*.38
     for(let j=0;j<3;j++){

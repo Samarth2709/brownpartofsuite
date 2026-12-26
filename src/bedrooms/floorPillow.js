@@ -48,7 +48,7 @@ function cushion(parent) {
   const bias=t=>t*(1.32-.32*t*t)
   const rows=Array.from({length:ny+1},(_,j)=>Array.from({length:nx+1},(_,i)=>
     casePanel(bias(2*i/nx-1),.5+.5*bias(2*j/ny-1))))
-  const cloth=mat('cotton',{color:0x91bbed})
+  const cloth=mat('percale',{color:0x91bbed})
   for(const front of [true,false]){
     sheet(p,cloth,nx,ny,(_,__,i,j)=>{
       const q=rows[j][front ? nx-i : i]

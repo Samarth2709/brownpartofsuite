@@ -34,17 +34,150 @@ kbd{font:600 .92em/1.25 "Avenir Next",sans-serif;color:white;letter-spacing:.035
 .tools button:hover,.picker:hover,#pause:hover{background:#18191884}
 .picker{font-size:13px;font-weight:500;position:relative;padding:0 1.1em}
 #shots{position:absolute;inset:0;opacity:0;width:100%;min-width:100%;height:100%}
-#hint{position:absolute;bottom:max(6vh,26px);left:50%;transform:translateX(-50%);font-size:13px;padding:9px 16px;border-radius:24px;background:#15181398;backdrop-filter:blur(8px);color:white}
-#hint kbd{display:inline-block;border:1px solid #ffffff79;border-radius:4px;padding:2px 5px;margin-right:.38em}
+#actions{position:absolute;bottom:max(6vh,26px);left:50%;transform:translateX(-50%);display:flex;gap:8px;white-space:nowrap}
+#actions button{font-size:13px;padding:9px 16px;border-radius:24px;background:#151813b0;backdrop-filter:blur(8px);color:white}
+#actions kbd{display:inline-block;border:1px solid #ffffff79;border-radius:4px;padding:2px 5px;margin-right:.38em}
+@media(min-width:760px){#actions.holding{left:auto;right:3vw;transform:none}}
 #pause{display:none;position:absolute;top:20px;right:20px;background:#15181b82;color:white}
 #loading{background:#fff5db;position:absolute;bottom:0;width:100%;height:2px;transform-origin:left;animation:wind 13s cubic-bezier(.16,.52,0,1) forwards}
 #fault{position:absolute;left:5%;right:5%;top:30%;max-width:680px;background:#201e1bd9;border-radius:9px;padding:1.6em}
 .touchhelp,.walking #menu,.clean #menu{visibility:hidden;opacity:0}
 .touchhelp{display:none}
-body:not(.walking) #hint,.clean #hint,.clean #pause{display:none}
+body:not(.walking) #actions,.clean #actions,.clean #pause{display:none}
 @keyframes wind{0%{transform:scaleX(0)}100%{transform:scaleX(.97)}}
 @media(max-width:1070px){#menu{gap:2.1vw}.help{max-width:340px}}
 @media(max-width:840px){#menu{flex-wrap:wrap;gap:19px;padding:150px 5vw 5vh}.help{order:4;max-width:none;width:100%;gap:9px 20px}.tools{font-size:12px}.picker{padding:0 10px}.primary{min-width:8em;font-size:14px;padding:0 1.15em;gap:9px}p{font-size:9px}}
 @media(max-width:520px){#menu{gap:17px}.where{width:100%}h1{font-size:49px}.primary{min-width:9em}.help{font-size:11px}.tools{gap:6px}}
-@media(pointer:coarse){#menu{flex-wrap:wrap;row-gap:22px}.touchhelp{display:block;visibility:visible;opacity:1}.help div,.help kbd,#hint kbd{display:none}.help{gap:22px;font-size:13px;order:5;width:auto}.help button::before{inset:-12px -7px}.walking #pause{display:block}#hint{font-size:16px;padding:13px 23px}}
+@media(pointer:coarse){#menu{flex-wrap:wrap;row-gap:22px}.touchhelp{display:block;visibility:visible;opacity:1}.help div,.help kbd,#actions kbd{display:none}.help{gap:22px;font-size:13px;order:5;width:auto}.help button::before{inset:-12px -7px}.walking #pause{display:block}#actions button{font-size:15px;padding:13px 16px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* The suite TV is a surface in the room. Keep the input strip and controls
+   down by the player's hands so the actual panel remains unobstructed. */
+.start,#lounge,.tv-top,.tv-inputs,#tv button{display:flex;align-items:center;gap:.62em}
+#lounge{border:1px solid #fff9ed80;border-radius:2em;min-height:3.25em;padding:0 1.26em;white-space:nowrap;background:#1e201b4d;backdrop-filter:blur(10px);font-weight:600}
+#lounge:disabled{display:none}
+#lounge:hover{background:#fffbef2b}
+#tv{position:absolute;inset:0;pointer-events:none;font-size:clamp(12px,1vw,15px);font-weight:500;background:linear-gradient(transparent 76%,#100f114d 91%,#09080b70);--inset:clamp(16px,2.45vw,45px)}
+#tv button{pointer-events:auto;justify-content:center;white-space:nowrap;min-height:2.8em;border-radius:2em;padding:0 1em;touch-action:none}
+#tv kbd{font-size:.85em;border:1px solid currentColor;padding:1px 5px;border-radius:4px;color:inherit}
+.tv-top,.tv-inputs,.tv-help{position:absolute}
+.tv-top{right:var(--inset);top:3vh}
+.tv-top button,.tv-inputs,#clips-help button,.touch-drive button{border:1px solid #fff3;background:#121419aa;backdrop-filter:blur(14px)}
+#tv #sound{padding:0;width:2.8em}
+#sound[aria-pressed=true] .muted,#sound[aria-pressed=false] .audible,.gamepad,#tv.pad .keyboard,#tv[data-mode=live] #sound{display:none}
+#tv.pad .gamepad{display:block}
+#tv button:hover{background:#36363bdb}
+.tv-inputs{left:var(--inset);gap:0;padding:4px;border-radius:3em}
+.tv-inputs,.tv-help{bottom:max(4.3vh,env(safe-area-inset-bottom))}
+#tv button[aria-pressed=true][data-input],#tv button[data-key]:active{color:#1b1d21;background:#fffbf0}
+.tv-help{right:var(--inset);text-align:right;line-height:2;text-shadow:0 1px 4px #000,0 2px 9px #110d09}
+.tv-help kbd{margin-left:.8em;margin-right:.16em}
+#clips-help>div,.touch-drive>div{display:flex;gap:.37em}
+#clips-help>div{justify-content:flex-end}
+#tv #clips-help button{padding:0 .9em;min-height:2.4em}
+#clip-title{font-weight:600}
+.touch-drive,.walking:has(#tv:not([hidden])) #pause{display:none}
+@media(max-width:1120px){#menu{gap:2vw}.help{max-width:320px;column-gap:1.2em}.start{font-size:13px}#tv button{padding:0 .7em}}
+@media(max-width:930px){#menu{flex-wrap:wrap}.help{max-width:none}.tools{order:2}.help{order:3}}
+@media(max-width:680px){.start{order:3;width:100%;font-size:14px}.where{width:auto}.help{order:4}.tools{order:2}.tv-inputs{left:50%;transform:translateX(-50%);bottom:23vh}.tv-help{right:50%;transform:translateX(50%);bottom:30vh;text-align:center;white-space:nowrap}.tv-top{top:1vh}#tv kbd{display:none}#drive-help{display:none}#tv #clips-help button{min-height:32px}#tv{background:none}}
+@media(max-width:680px) and (orientation:portrait){
+  #clips-help>div{justify-content:center}
+}
+@media(pointer:coarse){
+  #tv[data-mode=drive] .touch-drive{display:flex;position:absolute;bottom:3vh;left:2vw;right:2vw;justify-content:space-between}
+  #tv .touch-drive button{min-width:45px;min-height:45px;font-weight:600;font-size:14px}
+  #tv .touch-drive button[data-key^="Key"]{font-size:20px;padding:0 .45em}
+  #tv kbd,#drive-help{display:none}
+  #tv[data-mode=drive] .tv-inputs{bottom:auto;top:1vh}
+  .tv-top{top:1vh}
+}
+@media(max-height:520px) and (orientation:landscape){
+  .tv-top{top:2vh;right:1vw}.tv-inputs{left:1vw}
+  #tv{font-size:11px}.tv-help{right:1vw}
+}
+@media(min-width:931px) and (max-width:1540px) and (pointer:fine){
+  .help{max-width:425px;gap:.7em 1.6em}
+}
+@media(max-aspect-ratio:8/5),(max-width:1240px){
+  .tv-top{top:1vh}
+}
+@media(orientation:portrait){
+  #tv[data-mode=drive] .tv-inputs{top:10vh;bottom:auto;left:50%;transform:translateX(-50%)}
+  #tv[data-mode=drive] .touch-drive{bottom:23vh}
+  #tv .touch-drive button{min-width:40px}
+}
+@media(max-width:680px) and (orientation:landscape){
+  .tv-inputs,#tv[data-mode=drive] .tv-inputs{top:1vh;bottom:auto;left:1vw;transform:none}
+  .tv-help{right:1vw;transform:none;bottom:2vh;text-align:right}
+  #tv #clips-help button{min-height:26px}
+}
+
+/* Who the visitor is. The figure stands in the room behind this panel, so it
+   stays a quiet column that ends just above the row with Explore. */
+#cast{position:absolute;left:3.3vw;bottom:calc(var(--menu,130px) + 26px);width:clamp(292px,27vw,400px);max-height:calc(100% - var(--menu,130px) - 48px);display:flex;flex-direction:column;gap:22px;pointer-events:none;isolation:isolate}
+#cast[hidden],.clean #cast,.walking #cast,.editing #cast{display:none}
+#cast::before{content:"";position:fixed;inset:0 auto 0 0;width:min(60vw,900px);z-index:-1;background:linear-gradient(90deg,rgba(13,15,16,.74),rgba(13,15,16,.56) 40%,transparent)}
+#cast .you{text-shadow:0 1px 10px #0007}
+#cast button{pointer-events:auto}
+#cast h2{font:normal clamp(38px,3.5vw,58px)/1 "Iowan Old Style",Baskerville,Georgia,serif;letter-spacing:-.035em;margin:.2em 0 0 -.03em;overflow-wrap:anywhere}
+#you-about{font-size:14px;letter-spacing:0;font-weight:500;text-transform:none;line-height:1.45;margin:.7em 0 0;color:#efeadd;max-width:30em}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.pill,.acts button{display:inline-flex;align-items:center;justify-content:center;gap:.5em;min-height:40px;padding:0 1.05em 0 .9em;border-radius:2em;border:1px solid #fff9ed70;background:#1e201b66;font-size:14px;font-weight:600;white-space:nowrap;transition:background .2s}
+.pill:hover,.acts button:hover{background:#fffbef2b}
+.pill svg,.acts svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#people{display:grid;grid-template-columns:repeat(4,1fr);gap:12px 10px;overflow:auto;padding:5px;margin:-5px;pointer-events:auto;touch-action:pan-y;scrollbar-width:thin;scrollbar-color:#fff5 transparent;scroll-padding:8px}
+#people button{display:block;padding:0;font-size:12.5px;font-weight:600;text-align:center;min-width:0;color:#eae5d8}
+#people img,#people i{display:block;width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:12px;background:#4b4a44;box-shadow:0 0 0 1px #fff3;transition:box-shadow .18s,filter .18s;filter:brightness(.84)}
+#people span{display:block;margin-top:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#people button:hover img{filter:none;box-shadow:0 0 0 1px #fff9}
+#people [aria-checked=true]{color:white}
+#people [aria-checked=true] :is(img,i){filter:none;box-shadow:0 0 0 2.5px #fffaf0}
+#people button:focus-visible{outline:0}
+#people button:focus-visible :is(img,i){box-shadow:0 0 0 2px #20211f,0 0 0 4.5px #fffaf0}
+[aria-busy=true]{position:relative}
+[aria-busy=true]::after{content:"";position:absolute;left:50%;top:calc(50% - 24px);width:22px;height:22px;margin-left:-11px;border-radius:50%;border:2.5px solid #fff5;border-top-color:white;animation:turn .8s linear infinite}
+@keyframes turn{to{transform:rotate(1turn)}}
+.acts button[aria-busy=true]{color:transparent}
+.acts button[aria-busy=true]::after{top:calc(50% - 11px)}
+.staged #view{cursor:grab}
+.staged #view:active{cursor:grabbing}
+.staged:not(.clean) #view:focus-visible{outline:2px solid #fffcf3;outline-offset:-6px}
+#who{align-items:center;gap:.6em;min-height:3.25em;padding:0 1.15em 0 .4em;border:1px solid #fff9ed80;border-radius:2em;background:#1e201b4d;backdrop-filter:blur(10px);font-weight:600;white-space:nowrap}
+#who:not([hidden]){display:inline-flex}
+#who:hover{background:#fffbef2b}
+#who:disabled,.staged #who{display:none}
+#who img{width:2.55em;height:2.55em;border-radius:50%;object-fit:cover;object-position:50% 22%;background:#4b4a44}
+#note{position:absolute;left:50%;top:max(22px,env(safe-area-inset-top));transform:translate(-50%,-12px);max-width:min(88vw,30em);padding:.75em 1.3em;border-radius:1.6em;background:#171a18e0;font-size:14px;font-weight:500;line-height:1.4;text-align:center;opacity:0;visibility:hidden;transition:opacity .2s,transform .2s,visibility .2s;pointer-events:none;z-index:5}
+#note.shown{opacity:1;visibility:visible;transform:translate(-50%,0)}
+.staged.editing #menu{visibility:hidden;opacity:0}
+@media(max-height:640px) and (min-aspect-ratio:1/1){
+  #cast{gap:14px;width:clamp(270px,38vw,360px);bottom:calc(var(--menu,130px) + 12px);max-height:calc(100% - var(--menu,130px) - 20px)}
+  #cast h2{font-size:32px}.acts{margin-top:10px}#you-about{display:none}
+  .staged :is(.help,.touchhelp){display:none}
+}
+@media(max-height:480px) and (min-aspect-ratio:1/1){
+  #people{display:flex;overflow:auto hidden;touch-action:pan-x;scrollbar-width:none}
+  #people button{flex:0 0 58px;font-size:11.5px}
+  #cast .eyebrow{margin:0}#cast h2{font-size:28px}
+}
+/* On an upright phone the figure stands between the name and a strip of faces. */
+@media(max-width:760px) and (orientation:portrait){
+  #cast{left:0;right:0;top:0;bottom:var(--menu,130px);width:auto;max-height:none;justify-content:space-between;gap:0}
+  #cast::before{inset:0 0 auto;width:auto;height:190px;background:linear-gradient(rgba(13,15,16,.72),rgba(13,15,16,.4) 55%,transparent)}
+  #cast .you{padding:max(18px,env(safe-area-inset-top)) 5vw 0;display:grid;grid-template-columns:1fr auto;align-items:end;gap:0 12px}
+  #cast .eyebrow{margin:0;grid-column:1/-1}
+  #cast h2{font-size:38px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.15;margin-top:.05em}
+  #you-about{grid-column:1/-1;margin-top:.35em;font-size:13px}
+  .acts{grid-column:2;grid-row:2;margin:0;gap:6px;flex-wrap:nowrap;padding-bottom:5px}
+  .acts button{font-size:13px;padding:0 .85em 0 .7em}
+  #share{font-size:0;gap:0;padding:0;width:40px;border-radius:20px}
+  #people{display:flex;overflow:auto hidden;touch-action:pan-x;padding:8px 5vw 10px;margin:0;gap:10px;scrollbar-width:none;scroll-padding:0 5vw}
+  #people button{flex:0 0 62px;font-size:12px}
+  .staged #menu{padding-top:20px;background:linear-gradient(transparent,rgba(10,12,14,.62) 30%,rgba(10,12,14,.8))}
+  .staged #menu::before{content:"";position:absolute;inset:-110px 0 auto;height:131px;background:linear-gradient(transparent,rgba(10,12,14,.55));z-index:-1}
+  .staged :is(.help,.touchhelp){display:none}
+  /* Only the face, so that the row of buttons fits. */
+  #who{min-height:3.1em;padding:0 .35em}
+  #who span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .staged:not(.editing) #note{top:calc(max(18px,env(safe-area-inset-top)) + 84px)}
+}

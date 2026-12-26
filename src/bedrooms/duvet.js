@@ -233,7 +233,7 @@ function roll(parent, color, controls, ends, steps, n, warp) {
     surface.push({x,ring})
   }
   for (let j=1; j<=m; j++) arc[j]+=arc[j-1]
-  const obj = sheet(parent,mat('cotton',{color}),m,n,(_,__,j,i)=>{
+  const obj = sheet(parent,mat('percale',{color}),m,n,(_,__,j,i)=>{
     const {x,ring} = surface[i], [X,Y,Z] = ring[j]
     return [X*.001,.658+Y*.001,Z*.001,arc[j]*.001,x*.001]
   },1,1,true)
@@ -340,7 +340,7 @@ function cover(parent,id) {
     }
     rows.push({row,s})
   }
-  const obj = sheet(parent,c?cinnamonFabric(color):mat('cotton',{color,roughness:.95}),m,nx,(_,__,j,i)=>{
+  const obj = sheet(parent,c?cinnamonFabric(color):mat('percale',{color,roughness:.95}),m,nx,(_,__,j,i)=>{
     const {row,s} = rows[i]
     const top = j<=last || j===m
     const sample = row[top ? j%m : lining[m-1-j]]

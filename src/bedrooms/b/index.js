@@ -1,6 +1,7 @@
 // The B room transform reverses Z. The dresser faces local -Z and the desk
 // faces local +Z. The scene and the offline light transport share this build.
 import {group,light,mirror} from '../../kit.js'
+import {L} from '../../layout.js'
 import {trim} from './trim.js'
 import {radiator} from '../radiator.js'
 import {bedFrame} from './bedFrame.js'
@@ -57,7 +58,7 @@ import {illinois} from './illinois.js'
 
 const bed=[bedFrame,sheet,pillow,comforter,protein,landscape,trailPack,underbed]
 const dressing=[chest,lotion,toothpaste,stackedPowder,valuables,detergent,banana,combCloth,hairDryer]
-const windowSide=[longboard,fan,trinket,windowsillBooks,whiteRoll,illinois]
+const windowSide=[longboard,fan,illinois]
 const storage=[wallMirror,footwear,openPack,standingMirror,orbit,closet,jacket,navyTowel,tote,looseClothes,hamper,bin]
 const study=[studyDesk,seat,ultrawide,blueLaptop,graphite,nautilus,orangeLamp,smallLamp,sidePower,deskLibrary,lowPouch,mouse,eyeglasses,deskLead]
 
@@ -74,6 +75,8 @@ export function roomB(p){
   for(const parts of [bed,windowSide,storage,study]){
     for(const build of parts)build(p)
   }
+  const sill=L.rooms.B.window.sill-L.rooms.B.y
+  for(const build of [trinket,windowsillBooks,whiteRoll])build(p,sill)
   // The laptop remains lit during the dark approach. Its small cool
   // pool belongs to the computer, independent of the ceiling circuit.
   const lcd=light(p,2.826,.913,.417,0x98b3ef,.005,.121,1.75)

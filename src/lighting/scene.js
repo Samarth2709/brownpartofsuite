@@ -8,7 +8,7 @@ export const bakeFormat = 7
 // its whole interior, including the window recess, at full path weight.
 const b = L.rooms.B
 export const doorReceivers = new Map([
-  [b.door.id, [b.x0, b.y, b.z0, b.x1+.24, b.y+b.h, b.z1]]
+  [b.door.id, [b.x0, b.y, b.z0, b.x1+.24+b.window.extraDepth, b.y+b.h, b.z1]]
 ])
 
 // B looks onto night. Keep the pane and the six other daylight openings.
@@ -22,7 +22,7 @@ export const daylightPortals = [L.living, ...Object.values(L.rooms)]
 // The sky coefficients store pi times the radiance of the bright vault.
 // The angular profile in integrator.h attenuates rays below the skyline.
 // Daylight is the normal irradiance of the weak directional component.
-export const sky = [5.38, 11.85, 33.43]
+export const sky = [4.7, 11.85, 20.4]
 // The east-facing singles look over an open skyline. The long common
 // window and the opposite singles face a much darker courtyard.
 export const eastSky = [20.64, 25.12, 33.43]

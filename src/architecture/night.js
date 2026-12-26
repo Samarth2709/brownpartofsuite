@@ -4,7 +4,7 @@ import {mesh,light} from '../kit.js'
 // The east single was filmed after dark. Look through the actual aperture.
 // Three depths of distant apartments retain parallax as the eye approaches
 // the pane. The nearer room image is rendered by the glass pass above it.
-export function nightView(p,w,h){
+export function nightView(p,w,h,setback=0){
   const skyline=new ShaderMaterial({
     vertexShader:`
       varying vec3 hit;
@@ -46,11 +46,11 @@ export function nightView(p,w,h){
         gl_FragColor=vec4(color,1.);
       }`
   })
-  const pane=mesh(p,skyline,new PlaneGeometry(w+.004,h+.004),0,h/2,-.231)
+  const pane=mesh(p,skyline,new PlaneGeometry(w+.004,h+.004),0,h/2,-.231-setback)
   pane.name='Distant apartment lights'
   pane.userData.noBake=true
   // Low sky and distant buildings, integrated over the clear opening.
   // Sample from outside so the sash and blinds cast their real shadows.
-  const sky=light(p,0,h*.51,-.284,0xc9dcf6,.023,.51,5.3)
+  const sky=light(p,0,h*.51,-.284-setback,0xc9dcf6,.023,.51,5.3)
   sky.userData.source.direction=[-1,0,0]
 }
