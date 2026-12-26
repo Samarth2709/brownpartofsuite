@@ -4,7 +4,7 @@ A full-scale model of the townhouse. Start outside the gray door, walk up throug
 
 ## Open the suite
 
-Open [the public walkthrough](https://samarth2709.github.io/BrownPartofSuite/) in Chrome on a computer. The first visit downloads about 90 MB.
+Open [the public walkthrough](https://samarth2709.github.io/brownpartofsuite/) in Chrome on a computer. The first visit downloads about 90 MB.
 
 To run it locally, go to the project directory on the Mac, run `npm start` and open [H206 in Chrome](http://127.0.0.1:4206/). The production build includes the lighting, surface textures and resident assets. Allow a few seconds for Chrome to prepare the room. Use a desktop with hardware-accelerated WebGL 2.
 
