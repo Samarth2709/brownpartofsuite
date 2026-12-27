@@ -8,7 +8,7 @@ import {allLimbs,bodyLimbs,limbFunctions} from './limbs.js'
 import {fleshFunctions,fleshLight} from './flesh.js'
 import {visitorShade,visitorFunctions} from './visitor.js'
 import * as T from 'three'
-import { barriers, fullyBlocked, sweptDoors, crossesDoor } from './occluders.js'
+import { barriers, fullyBlocked, sweptDoors, restingDoors } from './occluders.js'
 import { bakeFormat, collect, sky, daylight, sunDir, eastSky } from './scene.js'
 import { splitBytes } from './probes.js'
 import { batch, batchDoors } from './batch.js'
@@ -118,7 +118,7 @@ async function readBake(path, data, renderer, hingeNodes) {
 
 // World-space forward light lists. One cell covers a small volume, independent
 // of eye position and projection. The same lists also work for planar mirrors.
-function lightLists(sources, draws, planes, sweeps, palettes, area, anchors) {
+function lightLists(sources, draws, planes, sweeps, palettes, {first:area, reaches}, anchors) {
   const positions = sources.map(l => l.p.toArray())
   const center = []
   const size = .5
@@ -153,6 +153,7 @@ function lightLists(sources, draws, planes, sweeps, palettes, area, anchors) {
   const stride = x*y*z
   const bytes = new Uint8Array(stride * 4 * Math.max(1, Math.ceil(sources.length/4)))
   const point = new T.Vector3()
+  const resting = sweeps && restingDoors(sweeps, (at, on) => { grid.image.data[at] = grid.image.data[at] & 127 | (on ? 128 : 0) })
   let layers = 1
   for (let c = 0; c < stride; c++) {
     point.set(c % x, Math.floor(c/x) % y, Math.floor(c/(x*y)))
@@ -166,18 +167,19 @@ function lightLists(sources, draws, planes, sweeps, palettes, area, anchors) {
       const l = sources[i]
       if (point.distanceToSquared(l.p) > (l.range + .87*size)**2) continue
       if (fullyBlocked(planes, positions[i], center, size, l.r)) continue
-      const live = sweeps && crossesDoor(sweeps, positions[i], center, Math.max(size*.5, l.r))
-      bytes[4 * (c + stride * (n >> 2)) + (n & 3)] = i + 1 + (live ? 128 : 0)
+      if (!reaches(i, center, .5*size)) continue
+      const at = 4 * (c + stride * (n >> 2)) + (n & 3)
+      bytes[at] = i + 1 + (resting?.add(at, positions[i], center, size*.5, l.r) ? 128 : 0)
       n++
     }
     layers = Math.max(layers, Math.ceil(n/4))
   }
   const grid = texture3(bytes.subarray(0,4*stride*layers), x, y, z*layers)
   grid.minFilter = grid.magFilter = T.NearestFilter
-  return {
+  return {settle: () => { if (resting?.update()) grid.needsUpdate = true }, uniforms: {
     hSources: {value: table}, hAnchorBase:{value:sources.length}, hCells: {value: grid}, hLayers: {value: layers},
     hCellBox: {value: new T.Vector4(...bounds.min, size)}
-  }
+  }}
 }
 
 const functions = /* glsl */`
@@ -735,10 +737,11 @@ export async function setupLighting(renderer, scene, camera, lights, options = {
   const sweeps = bake?.uniforms.hMask ? sweptDoors(doors) : null
   if (bake && (!sweeps || options.masks === false)) delete bake.uniforms.hMask
   if(bake && (options.liveCurves || !bake.uniforms.hMask))delete bake.uniforms.hCurved
+  const lists = lightLists(data.sources, draws, planes, bake?.uniforms.hMask && sweeps,bake?.uniforms.hCurved && bake.palettes,cache,bake?.anchorsData)
   const uniforms = {
     hBounce: {value: 1}, hCircuits:circuits, hSky: {value: new T.Vector3(...sky)}, hEastSky: {value: new T.Vector3(...eastSky)},
     hDaylight: {value: new T.Vector3(...daylight)}, hDir: {value: sunDir},
-    ...lightLists(data.sources, draws, planes, bake?.uniforms.hMask && sweeps,bake?.uniforms.hCurved && bake.palettes,cache.first,bake?.anchorsData), ...cache.uniforms, ...bake?.uniforms, ...residents?.uniforms, ...visitor.uniforms
+    ...lists.uniforms, ...cache.uniforms, ...bake?.uniforms, ...residents?.uniforms, ...visitor.uniforms
   }
   for (const m of materials) {
     const field=bake?.fields[m.userData.field-1]
@@ -815,6 +818,7 @@ export async function setupLighting(renderer, scene, camera, lights, options = {
       bake?.openings?.update(uniforms.hCircuits.value)
       bake?.contacts?.update()
       cache.update()
+      lists.settle()
       residents?.update()
       visitor.fit(residents?.figures.stance())
     },

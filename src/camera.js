@@ -45,19 +45,41 @@ const response=`
   uniform vec2 px;
   uniform vec3 white;
   uniform vec4 exteriorRay;
-  uniform float exposure,flare,strength,soften,contrast,adaptation;
+  uniform float exposure,flare,strength,soften,contrast,adaptation,share;
   vec3 shoulder(vec3 x) {
     return (x*(x+.207))/(x*(x+.387)+.131);
   }
+  // Enlarge a picture drawn at a share of the canvas. Catmull-Rom keeps the
+  // edges that a plain stretch would smear. The weights work on the exposed
+  // tones, so that a lamp doesn't draw a dark ring around itself.
+  vec3 tone(vec3 c){return c/(1.+exposure*max(c.r,max(c.g,c.b)));}
+  vec3 enlarged(){
+    vec2 size=vec2(textureSize(image,0)),p=tex*size-.5,base=floor(p),f=p-base;
+    vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(1.5*f-2.5),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(.5*f-.5);
+    vec2 mid=w1+w2;
+    vec2 a=(base-.5)/size,b=(base+.5+w2/mid)/size,c=(base+2.5)/size;
+    vec3 sum=mid.x*mid.y*tone(textureLod(image,b,0.).rgb)
+      +mid.x*(w0.y*tone(textureLod(image,vec2(b.x,a.y),0.).rgb)+w3.y*tone(textureLod(image,vec2(b.x,c.y),0.).rgb))
+      +mid.y*(w0.x*tone(textureLod(image,vec2(a.x,b.y),0.).rgb)+w3.x*tone(textureLod(image,vec2(c.x,b.y),0.).rgb));
+    sum/=mid.x*mid.y+mid.x*(w0.y+w3.y)+mid.y*(w0.x+w3.x);
+    ivec2 at=ivec2(base),end=ivec2(size)-1;
+    vec3 low=vec3(1e9),high=vec3(0.);
+    for(int i=0;i<4;i++){
+      vec3 q=tone(texelFetch(image,clamp(at+ivec2(i&1,i>>1),ivec2(0),end),0).rgb);
+      low=min(low,q);high=max(high,q);
+    }
+    sum=clamp(sum,low,high);
+    return sum/max(.001,1.-exposure*max(sum.r,max(sum.g,sum.b)));
+  }
   void main() {
     // A compact tent prefilter suppresses subpixel shimmer in the tiny props.
-    vec4 primary=texture2D(image,tex);
-    vec3 m=primary.rgb;
+    vec4 primary=share<1.?texelFetch(image,ivec2(tex*vec2(textureSize(image,0))),0):texture2D(image,tex);
+    vec3 m=share<1.?enlarged():primary.rgb;
     vec2 a=px*vec2(.65,.65);
     vec2 b=px*vec2(-.65,.65);
     vec3 around=.25*(texture2D(image,tex+a).rgb+texture2D(image,tex-a).rgb
               +texture2D(image,tex+b).rgb+texture2D(image,tex-b).rgb);
-    vec3 scene=recovery(tex,primary.a,mix(m,around,soften));
+    vec3 scene=recovery(tex,primary.a,mix(m,around,soften*share*share));
     vec4 sm=texture2D(glow1,tex);
     vec4 md=texture2D(glow2,tex);
     vec4 lg=texture2D(glow3,tex);
@@ -312,7 +334,7 @@ function cameraMeter(position,view,desk=1,wash=1,aperture=0,stall=0,bedB=1,bAge=
 }
 
 export function cameraPass(renderer,query,sensors) {
-  const size=new T.Vector2(),v=new T.Vector3()
+  const size=new T.Vector2(),canvas=new T.Vector2(),v=new T.Vector3()
   const raw=query.has('raw'),samples=Math.max(0,Math.min(4,Number(query.get('samples')??4)))
   const gain=Number(query.get('gain')||1)
   const hdr=target(true,samples), chain=Array.from({length:6},()=>target())
@@ -326,7 +348,7 @@ export function cameraPass(renderer,query,sensors) {
     glow1:{value:chain[0].texture},glow2:{value:chain[1].texture},glow3:{value:chain[2].texture},glow4:{value:chain[3].texture},
     glow5:{value:chain[4].texture},glow6:{value:chain[5].texture},
     exteriorRay:{value:new T.Vector4()},
-    exposure:{value:1},flare:{value:.048},strength:{value:.256},soften:{value:.55},contrast:{value:1.014},adaptation:{value:0}}
+    exposure:{value:1},flare:{value:.048},strength:{value:.256},soften:{value:.55},share:{value:1},contrast:{value:1.014},adaptation:{value:0}}
   const f=program(response,uniforms)
   const quad=new T.Mesh(tri,d);quad.frustumCulled=false
   let override=null,measured=null
@@ -377,12 +399,20 @@ export function cameraPass(renderer,query,sensors) {
   }
   return {hdr,uniforms,samples,
     tune(v){override=v},
-    // `front` is what the visitor holds, seen by a lens of its own.
-    render(scene,camera,info,dt,front=null){
+    // `front` is what the visitor holds, seen by a lens of its own. `share` is
+    // how much of the canvas's width and height the room is drawn at.
+    render(scene,camera,info,dt,front=null,share=1){
       if(!raw){
         renderer.getDrawingBufferSize(size)
-        if(hdr.width!==size.x||hdr.height!==size.y){
-          hdr.setSize(size.x,size.y);uniforms.px.value.set(1/size.x,1/size.y)
+        // Whole pixels at half size too, for the passes that work there.
+        const w=share<1?2*Math.round(size.x*share/2):size.x,h=share<1?2*Math.round(size.y*share/2):size.y
+        uniforms.share.value=share
+        if(hdr.width!==w||hdr.height!==h){
+          hdr.setSize(w,h);uniforms.px.value.set(1/w,1/h)
+        }
+        // The glow keeps its size, so it stays put as the share changes.
+        if(!canvas.equals(size)){
+          canvas.copy(size)
           // The first levels are also used for reflected cones. Hold
           // the broad scatter footprint near a fixed angle at 720p–4K.
           const k=Math.max(.92,Math.min(size.x,size.y)/540)

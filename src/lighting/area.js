@@ -6,6 +6,8 @@ import * as T from 'three'
 // and the cameras. Nine little cube maps fit in each full-sized cube slot.
 export const bands = 3
 export const offsets = []
+// The outermost ring of lamp samples starts here.
+export const rim = 13
 let inside = 0
 for (const [n,phase] of [[4,.061],[9,.138],[14,.043]]) {
   const start = Math.sqrt(inside/27)
@@ -86,51 +88,61 @@ const vec2 emitDisk[${offsets.length}] = vec2[${offsets.length}](
 
 export const areaFunctions=/* glsl */`
 uniform vec2 hEmitDisk[${offsets.length}];
+// One point of the lamp as the receiver sees it: the texel it falls on, the
+// receiver's plane in that cube face, and how far apart they may be.
+void areaRay(int base,int j,vec3 d,vec3 n,float emitter,float size,float px,
+    out vec2 origin,out vec2 center,out vec3 m,out float plane,out float bias){
+  vec2 delta=hEmitDisk[j]*emitter;
+  int f;
+  vec3 q;
+  cubeBasis(d-vec3(delta.x,0.,delta.y),n,f,q,m);
+  int sub=j%9;
+  float face=float(6*(base+j/9)+f);
+  origin=vec2(mod(face,hTile.x),floor(face/hTile.x))*hTile.z+vec2(sub%3,sub/3)*size;
+  center=(q.xy/q.z)/px+.5*size;
+  plane=dot(m,q);
+  bias=.00135*q.z+.0014;
+}
+bool areaHidden(vec2 origin,vec2 loc,float size,float px,vec3 m,float plane,float bias,bool doorsOnly){
+  vec2 depths=texelFetch(hDepth,ivec2(origin+loc),0).rg;
+  float z=doorsOnly?depths.g:depths.r,slope=dot(m,vec3((loc-.5*size)*px,1.));
+  return z>0. && slope<-.0001 && (z+bias)*slope>plane;
+}
 float areaVisibility(int base,vec3 d,vec3 n,float emitter,bool doorsOnly) {
-  float lit=0.;
   float size=floor(hTile.z/${bands}.);
   float px=2.*hTile.w/size;
-  for(int j=0;j<${offsets.length};j++){
-    vec2 delta=hEmitDisk[j]*emitter;
-    vec3 ray=d-vec3(delta.x,0.,delta.y);
-    int f;
-    vec3 q,m;
-    cubeBasis(ray,n,f,q,m);
-    int sub=j%9;
-    float face=float(6*(base+j/9)+f);
-    vec2 tile=vec2(mod(face,hTile.x),floor(face/hTile.x));
-    vec2 origin=tile*hTile.z+vec2(sub%3,sub/3)*size;
-    vec2 center=(q.xy/q.z)/px+.5*size;
-    float plane=dot(m,q);
-    float bias=.00135*q.z+.0014;
-    #ifdef H_SURFACE
-      // Static surfaces already carry a prefiltered area-light mask.
-      vec2 loc=floor(center)+.5;
-      vec2 depths=texelFetch(hDepth,ivec2(origin+loc),0).rg;
-      float z=doorsOnly?depths.g:depths.r;
-      vec2 uv=(loc-.5*size)*px;
-      float slope=dot(m,vec3(uv,1.));
-      float ref=plane/min(-.0001,slope);
-      lit+=slope>=-.0001 || z>=ref-bias || z<=0. ? 1.:0.;
-    #else
-      // A moving leaf can fill the screen and has no prefiltered mask.
-      // Interpolate comparisons, evaluating the local receiver plane at
-      // each texel so a grazing surface does not shadow its neighbours.
-      vec2 corner=floor(center-.5)+.5;
-      vec2 t=center-corner;
-      for(int k=0;k<4;k++){
-        vec2 off=vec2(k&1,k>>1);
-        vec2 loc=corner+off;
-        vec2 weight=mix(1.-t,t,off);
-        float z=texelFetch(hDepth,ivec2(origin+loc),0).r;
-        vec2 uv=(loc-.5*size)*px;
-        float slope=dot(m,vec3(uv,1.));
-        float ref=plane/min(-.0001,slope);
-        lit+=slope>=-.0001 || z>=ref-bias || z<=0. ? weight.x*weight.y:0.;
-      }
-    #endif
+  vec2 origin,center;
+  vec3 m;
+  float plane,bias,hidden=0.;
+  // The rim of the lamp comes out from behind an edge first and goes in last.
+  // Where the whole rim agrees, so does everything inside it.
+  for(int j=${rim};j<${offsets.length};j++){
+    areaRay(base,j,d,n,emitter,size,px,origin,center,m,plane,bias);
+    if(areaHidden(origin,floor(center)+.5,size,px,m,plane,bias,doorsOnly))hidden++;
   }
-  return lit*(1./${offsets.length}.);
+  if(hidden<.5)return 1.;
+  if(hidden>${offsets.length-rim}.-.5)return 0.;
+  #ifdef H_SURFACE
+    // Static surfaces already carry a prefiltered area-light mask.
+    for(int j=0;j<${rim};j++){
+      areaRay(base,j,d,n,emitter,size,px,origin,center,m,plane,bias);
+      if(areaHidden(origin,floor(center)+.5,size,px,m,plane,bias,doorsOnly))hidden++;
+    }
+  #else
+    // A moving leaf can fill the screen and has no prefiltered mask.
+    // Interpolate comparisons, evaluating the local receiver plane at
+    // each texel so a grazing surface does not shadow its neighbours.
+    hidden=0.;
+    for(int j=0;j<${offsets.length};j++){
+      areaRay(base,j,d,n,emitter,size,px,origin,center,m,plane,bias);
+      vec2 corner=floor(center-.5)+.5,t=center-corner;
+      for(int k=0;k<4;k++){
+        vec2 off=vec2(k&1,k>>1),weight=mix(1.-t,t,off);
+        if(areaHidden(origin,corner+off,size,px,m,plane,bias,false))hidden+=weight.x*weight.y;
+      }
+    }
+  #endif
+  return 1.-hidden*(1./${offsets.length}.);
 }
 `
 

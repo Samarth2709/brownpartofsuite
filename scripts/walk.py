@@ -10,6 +10,7 @@ def run(browser,args):
   start=time.perf_counter()
   page=load(browser,'?inspect&'+args.query,args.width,round(args.width*9/16))
   stats=describe(page)
+  if args.slow>1:page.context.new_cdp_session(page).send('Emulation.setCPUThrottlingRate',{'rate':args.slow})
   boot=time.perf_counter()-start
   print('Chrome',browser.version,stats['renderer'],stats['size'],'Bake',stats['stats']['signature'],'Load',round(boot,2),'s',flush=True)
   assert stats['stats']['baked'] and stats['stats']['maskedShadows']
@@ -120,7 +121,7 @@ def run(browser,args):
           }
           if(last!==null){
             const span=t-last
-            frames.push([Math.round(span*100)/100,motion.index,d.calls,d.triangles,d.reflectPasses,Math.round(w.distance*1000)])
+            frames.push([Math.round(span*100)/100,motion.index,d.calls,d.triangles,d.reflectPasses,Math.round(w.distance*1000),h.pace?.scale??1])
             if(span>20)stalls.push({t:Math.round(t),elapsed:Math.round(motion.elapsed*1000),zone,
               span:Math.round(span*10)/10,dispatch:Math.round((before-t)*10)/10,
               cpu:Math.round(lastCPU*10)/10,position:[w.x,w.y,w.z].map(v=>Math.round(v*100)/100),
@@ -177,7 +178,13 @@ def run(browser,args):
     ints=sorted(q[0] for q in frames)
     if not ints:return None
     n=len(ints)
-    return dict(frames=n,seconds=round(sum(ints)*.001,3),fps=round(1000*n/sum(ints),3),medianMs=ints[n//2],p95Ms=ints[math.ceil(.95*n)-1],p99Ms=ints[math.ceil(.99*n)-1],worstMs=max(ints),over20ms=sum(x>20 for x in ints),over35ms=sum(x>35 for x in ints),peakCalls=max(i[2] for i in frames),peakTriangles=max(i[3] for i in frames),reflectionFrames=sum(i[4]>0 for i in frames))
+    # The slowest stretch of one second, and how much of the canvas was drawn.
+    span=worst=0;first=0
+    for i,q in enumerate(frames):
+      span+=q[0]
+      while span-frames[first][0]>=1000:span-=frames[first][0];first+=1
+      if span>=1000:worst=max(worst,span/(i-first+1))
+    return dict(frames=n,seconds=round(sum(ints)*.001,3),fps=round(1000*n/sum(ints),3),slowestSecondFps=round(1000/worst,1) if worst else None,share=round(sum(q[6] for q in frames)/n,3),leastShare=min(q[6] for q in frames),medianMs=ints[n//2],p95Ms=ints[math.ceil(.95*n)-1],p99Ms=ints[math.ceil(.99*n)-1],worstMs=max(ints),over20ms=sum(x>20 for x in ints),over25ms=sum(x>25 for x in ints),over35ms=sum(x>35 for x in ints),peakCalls=max(i[2] for i in frames),peakTriangles=max(i[3] for i in frames),reflectionFrames=sum(i[4]>0 for i in frames))
   frames=result.pop('frames')
   zones=result.pop('zones')
   groups={q[2]:summarize(frames[q[0]:end[0]])for q,end in zip(zones,zones[1:]+[[len(frames)]]) if q[0]<end[0]}
@@ -199,6 +206,7 @@ if __name__=='__main__':
   parser.add_argument('--width',type=int,default=1920)
   parser.add_argument('--limit',type=float,default=0)
   parser.add_argument('--query',default='')
+  parser.add_argument('--slow',type=float,default=1,help='Slow the processor down this many times. Raise --width for a slower graphics card.')
   parser.add_argument('--diagnose',action='store_true',help='Collect slow GL uploads, GC and compilation intervals separately from benchmark runs.')
   args=parser.parse_args()
   with sync_playwright() as pw:

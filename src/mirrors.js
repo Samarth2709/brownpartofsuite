@@ -26,11 +26,15 @@ function makePass(width){
   const opt={textureWidth:width,textureHeight:Math.round(width*.5625),multisample:0,clipBias:.002}
   const helper=new Reflector(new T.PlaneGeometry(1,1),opt)
   helper.matrixAutoUpdate=false
-  return {helper,target:helper.getRenderTarget(),transform:new T.Matrix4()}
+  return {helper,width,target:helper.getRenderTarget(),transform:new T.Matrix4()}
 }
 
-function orient(target,portrait){
-  if((target.width<target.height)!==portrait)target.setSize(target.height,target.width)
+// Sized for the way the lens is held, and for the share of the full resolution
+// that the room itself is drawn at.
+function fit({target,width},portrait,share=1){
+  const long=16*Math.round(width*share/16),short=Math.round(long*.5625)
+  const w=portrait?short:long,h=portrait?long:short
+  if(target.width!==w||target.height!==h)target.setSize(w,h)
 }
 
 function powered({userData}){
@@ -60,12 +64,13 @@ export function installReflections(list,fullView=false,filmMap){
     planes.push({kind,night,paired,panes:[pane],dir:dir.clone(),pos:pos.clone(),dot:dir.dot(pos)})
   }
   const refs=[],frustum=new T.Frustum(),vp=new T.Matrix4()
+  let soft=0
   for(const g of planes){
     const tv=g.kind==='tv'||g.kind==='computer',glass=g.kind==='window',metal=g.kind==='brushed'
     const lacquer=g.kind==='lacquer',coating=metal||lacquer
     const silver=g.kind==='silver'
     const width=metal?448:lacquer?512:glass||tv?768:1280
-    const {helper,target,transform}=makePass(width)
+    const pass=makePass(width),{helper,target}=pass
     helper.matrixWorld.makeRotationFromQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,0,1),g.dir))
     helper.matrixWorld.setPosition(g.pos)
     if(coating||glass){
@@ -76,7 +81,7 @@ export function installReflections(list,fullView=false,filmMap){
     const shader=new T.ShaderMaterial({
       transparent:glass||coating,depthWrite:!glass&&!coating,
       polygonOffset:coating,polygonOffsetFactor:-.24,polygonOffsetUnits:-1,
-      uniforms:{filmMap:{value:filmMap},amount:{value:coating||g.night?0:1},reflected:{value:target.texture},reflectorMatrix:{value:transform}},
+      uniforms:{filmMap:{value:filmMap},amount:{value:coating||g.night?0:1},reflected:{value:target.texture},reflectorMatrix:{value:pass.transform}},
       vertexShader:`
         uniform mat4 reflectorMatrix;
         varying vec4 projected;
@@ -192,20 +197,30 @@ export function installReflections(list,fullView=false,filmMap){
         }`
     })
     for(const pane of g.panes)if(!powered(pane))pane.material=shader
-    refs.push({...g,helper,target,transform,localInv:helper.matrixWorld.clone().invert(),tv,glass,metal,lacquer,shader})
+    refs.push({...g,...pass,localInv:helper.matrixWorld.clone().invert(),tv,glass,metal,lacquer,shader,
+      // A dim or blurred reflection can be a frame old. A clear mirror cannot.
+      turn:silver?null:soft++&1,drawn:-9,eye:new T.Vector3(),facing:new T.Vector3()})
   }
   const pair=refs.filter(r=>r.paired)
   const inner=pair.length===2?makePass(640):null
   const virtual=new T.PerspectiveCamera(),innerVP=new T.Matrix4()
-  const main=new Map(),visible=new Map()
+  const main=new Map(),visible=new Map(),facing=new T.Vector3(),last={eye:new T.Vector3(),facing:new T.Vector3()}
+  let tick=0
 
   // Pass the main drawing.update() "all" flag through when culling is disabled.
   // `seen(true)` readies the visitor to be looked at from outside, and
-  // `seen(false)` returns them to what their own eyes can see.
-  return function reflect(renderer,scene,cam,drawing,all=false,seen=null){
+  // `seen(false)` returns them to what their own eyes can see. `live` is the
+  // share of the full resolution that a moving view is drawn at, and 0 for a
+  // still. In a moving view the soft reflections take turns, each drawn every
+  // second frame. Their pictures stay fixed to the room in between.
+  return function reflect(renderer,scene,cam,drawing,all=false,seen=null,live=0){
     let count=0
+    tick++
     const portrait=cam.aspect<1
     const eye=pos.setFromMatrixPosition(cam.matrixWorld)
+    facing.setFromMatrixColumn(cam.matrixWorld,2)
+    const turned=facing.angleTo(last.facing),moved=eye.distanceTo(last.eye)
+    last.facing.copy(facing);last.eye.copy(eye)
     vp.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse)
     frustum.setFromProjectionMatrix(vp)
     for(const ref of refs)for(const pane of ref.panes){
@@ -264,7 +279,7 @@ export function installReflections(list,fullView=false,filmMap){
       // nothing about a mirror behind the viewer.
       fitAperture(virtual,ref.target)
       innerVP.multiplyMatrices(virtual.projectionMatrix,virtual.matrixWorldInverse)
-      orient(inner.target,portrait)
+      fit(inner,portrait,ref.target[portrait?'height':'width']/ref.width)
       if(!setAperture(inner.target,other.panes,innerVP,other.kind))return null
       if(!throughAperture(virtual.position,ref.panes[0],other.panes[0]))return null
       inner.helper.matrixWorld.copy(other.helper.matrixWorld)
@@ -293,10 +308,15 @@ export function installReflections(list,fullView=false,filmMap){
           ref.shader.uniforms.amount.value=1-T.MathUtils.smoothstep(distance,2.1,3.4)
         }
         if(ref.tv&&view.lengthSq()>40)continue
-        orient(ref.target,portrait)
-        if(!setAperture(ref.target,ref.panes,vp,ref.kind,visible))continue
+        const half=live>0&&ref.turn!==null
+        // Not across a cut, or when flicked round fast enough to show new glass.
+        if(half&&tick-ref.drawn<2&&(tick&1)!==ref.turn&&
+          ref.eye.distanceToSquared(eye)<.01&&ref.facing.angleTo(facing)<.05)continue
+        fit(ref,portrait,ref.turn===null&&live||1)
+        if(!setAperture(ref.target,ref.panes,vp,ref.kind,visible,half?Math.min(.08,1.3*turned+.6*moved/gap):0))continue
         const other=inner&&ref.paired?reflectionIn(ref):null
         draw(ref,ref,cam,other)
+        ref.drawn=tick;ref.eye.copy(eye);ref.facing.copy(facing)
       }
       return count
     }finally{

@@ -2,6 +2,7 @@ import {prepareWalk,drainQueue,warmFigure} from './preload.js'
 import {sensors} from './sensors.js'
 import * as T from 'three'
 import {cameraPass} from './camera.js'
+import {createPace,gpuClock} from './pace.js'
 import {visibility,wallCuts} from './visibility.js'
 import {populate} from './life/index.js'
 import {cradle} from './life/cradle.js'
@@ -95,6 +96,9 @@ async function start(){
   const disableCull=query.has('nocull'),disableReflect=query.has('noreflect')
   const film=cameraPass(renderer,query,sensorsInUse)
   const drawInfo={calls:0,triangles:0,reflectPasses:0}
+  // Saved views and still pictures are always drawn in full.
+  const pace=query.get('pace')==='0'||inspect&&!query.has('pace')?null:createPace()
+  const timed=pace?gpuClock(renderer.getContext(),pace.measured):draw=>draw()
 
   await mapsReady
   if(errors.length)throw new Error('Missing local textures — '+errors.join(', '))
@@ -139,10 +143,11 @@ async function start(){
       crew?.update(dt??0,{walking:state.walking,free,stoop,floor:support()})
       lighting.visitor(cam.position,cam.rotation.y,support())
     }
+    const live=state.walking||tv?.active||studio?.on,share=live&&pace?.scale||1
     lighting.update()
     drawing.update(cam,disableCull)
-    if(!disableReflect)drawInfo.reflectPasses=reflect(renderer,scene,cam,drawing,disableCull,studio?.on?null:crew?.seen)
-    film.render(scene,cam,drawInfo,dt,tv?.foreground())
+    if(!disableReflect)drawInfo.reflectPasses=reflect(renderer,scene,cam,drawing,disableCull,studio?.on?null:crew?.seen,dt===undefined?0:share)
+    film.render(scene,cam,drawInfo,dt,tv?.foreground(),share)
     tv?.overlay(dt??0)
     studio?.drawn()
     state.frame++
@@ -424,7 +429,7 @@ async function start(){
   }
   function position(){return {x:walker.x,y:walker.y,z:walker.z,yaw:walker.yaw,pitch:walker.pitch,distance:walker.distance,focus:walker.focus()?.id,doors:Object.fromEntries(world.doors.map(d=>[d.id,d.fraction]))}}
   if(inspect){
-    window.h206={crew,studio,sensors:sensorsInUse,film,drawing,drawInfo,life,tv,renderer,world,cam,walker,pose,render,position,state,poses,posesB,lighting,reset,enter,pause,settle,
+    window.h206={pace,crew,studio,sensors:sensorsInUse,film,drawing,drawInfo,life,tv,renderer,world,cam,walker,pose,render,position,state,poses,posesB,lighting,reset,enter,pause,settle,
       ground:(x,y,z)=>ground(world.floors,x,y,z,.76),canStand:(x,y,z)=>!hit(world,x,y,z),
       setIndirect(v){setBounce(v);render()},
       doors(ids){seekDoors(world,ids);render()},
@@ -448,14 +453,18 @@ async function start(){
   document.documentElement.dataset.ready='true'
   let previous=performance.now()
   const pressed=k=>keys.has(k)?1:0
+  let moving=false
+  const paint=dt=>{timed(()=>render(dt));moving=true}
   function frame(t){
+    if(moving)pace?.frame(t-previous)
+    moving=false
     const dt=Math.min(.075,Math.max(.0001,(t-previous)*.001));previous=t
     if(tv?.active){
       walker.doors(dt)
       tv.update(dt)
       sensorsInUse.update(cam.position,dt)
       life.update(dt,cam.position)
-      render(dt)
+      paint(dt)
     }else if(state.walking){
       look((pressed('ArrowRight')-pressed('ArrowLeft'))*dt*1.7,(pressed('ArrowDown')-pressed('ArrowUp'))*dt*1.32)
       // A local QA run supplies only movement inputs. Walking, collision,
@@ -502,11 +511,11 @@ async function start(){
       if(walker.y===0&&walker.x<4.4&&walker.z>3.1)slidesAt(true)
       sensorsInUse.update(cam.position,dt)
       arms?.hold(cam,walker,dt,crew?.motion?.body?.rig.arm,stoop.down)
-      life?.update(dt,cam.position);interaction();render(dt)
+      life?.update(dt,cam.position);interaction();paint(dt)
     }else if(studio?.on&&(!studio.still||dirty>0)){
       sensorsInUse.update(cam.position,dt)
       life?.update(reduced?0:dt,cam.position)
-      render(dt);dirty=Math.max(0,dirty-1)
+      paint(dt);dirty=Math.max(0,dirty-1)
     }else if(dirty>0){render();dirty--}
     requestAnimationFrame(frame)
   }

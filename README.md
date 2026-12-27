@@ -86,7 +86,7 @@ The optional image checks use installed Google Chrome, FFmpeg and the packages i
 python scripts/controls.py input-check
 python scripts/check_carry.py
 python scripts/check_tv.py --online
-python scripts/walk.py timing --width 1920
+python scripts/walk.py timing --width 2560 --query pace
 python scripts/arrive.py home --width 1920
 python scripts/walk.py tour --width 1920 --record 18
 python scripts/references.py --reserved
@@ -96,7 +96,7 @@ node scripts/gallery.mjs proof
 python scripts/check-gallery.py
 ```
 
-Walk data and recordings go into `private/qa/`. The homecoming route in `arrive.py` writes to `private/firstperson/`. Reference preparation requires the extracted local archive. The gallery command replaces the private comparison viewer with the named capture.
+Walk data and recordings go into `private/qa/`. `--query pace` lets the walk lower its resolution to stay smooth, as it does for visitors. [Keeping it smooth](docs/lighting.md#keeping-it-smooth) explains how. The homecoming route in `arrive.py` writes to `private/firstperson/`. Reference preparation requires the extracted local archive. The gallery command replaces the private comparison viewer with the named capture.
 
 The TV check uses a generated video stream for Live input so it never captures your desktop. Omit `--online` to skip the remote playlist check.
 

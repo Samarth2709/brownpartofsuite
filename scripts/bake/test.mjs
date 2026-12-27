@@ -11,7 +11,7 @@ import { ambientProbes } from '../../src/lighting/probes.js'
 import { setupLighting } from '../../src/lighting/index.js'
 import { batch, batchDoors } from '../../src/lighting/batch.js'
 import { buildWorld } from './fixture.mjs'
-import { barriers, fullyBlocked, sweptDoors, crossesDoor } from '../../src/lighting/occluders.js'
+import { barriers, fullyBlocked, sweptDoors, crossesBox } from '../../src/lighting/occluders.js'
 
 function bake(...flags) {
   const options = {sealed: flags.includes('--sealed'), skyOnly: flags.includes('--sky-only'),
@@ -312,11 +312,12 @@ test('static masks omit the door, live shadows cover its entire swing', () => {
   const planes = barriers(data.surfaces)
   const sweeps = sweptDoors(batchDoors(data.moving))
   const p = data.sources[0].p.toArray()
+  const crossesDoor = (p,q,margin) => sweeps.some(s => crossesBox(s.box,p,q,margin))
   assert.equal(fullyBlocked(planes,p,[4.5,0,2],.5),false)
   assert.equal(fullyBlocked(planes,p,[4.5,0,3.5],.5),true)
-  assert.equal(crossesDoor(sweeps,p,[4.5,0,2],.25),true)
-  assert.equal(crossesDoor(sweeps,p,[4.6,0,1.31],.25),true)
-  assert.equal(crossesDoor(sweeps,p,[2,0,2],.25),false)
+  assert.equal(crossesDoor(p,[4.5,0,2],.25),true)
+  assert.equal(crossesDoor(p,[4.6,0,1.31],.25),true)
+  assert.equal(crossesDoor(p,[2,0,2],.25),false)
 })
 
 
@@ -484,7 +485,9 @@ test('fixture bytes feed the runtime loader, mobile receiver, light list and ref
   })
   const renderer={
     getContext:()=>({clearBufferfv(){}}),getRenderTarget:()=>null,setRenderTarget(){},
-    getClearColor:c=>c,getClearAlpha:()=>1,setClearColor(){},render(){}
+    getClearColor:c=>c,getClearAlpha:()=>1,setClearColor(){},render(){},
+    // Nothing is drawn, so no lamp may be ruled out by its depth map.
+    readRenderTargetPixels(){}
   }
   const lighting=await setupLighting(renderer,scene,new T.PerspectiveCamera(),lights,{path:''})
   t.after(()=>lighting.dispose())

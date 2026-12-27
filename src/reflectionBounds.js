@@ -50,7 +50,9 @@ export function throughAperture(eye,pane,other){
          box.intersectsTriangle(triangle.set(quad[0],quad[3],quad[2]))
 }
 
-export function setAperture(target,panes,vp,kind,visible){
+// `spare` is the share of the picture's width that the view may move by before
+// the next one is drawn.
+export function setAperture(target,panes,vp,kind,visible,spare=0){
   const {width:w,height:h}=target
   let left=w,right=0,bottom=h,top=0
   function include(x,y,d){
@@ -84,8 +86,9 @@ export function setAperture(target,panes,vp,kind,visible){
   const steel=kind==='brushed',margin=kind==='window'?22:kind==='lacquer'?25:6
   // Level four trilinear reads can reach 24 source texels away. The
   // longest vertical offset is four taps of (.034+.012) texture units.
-  const dx=steel?Math.ceil(.59*maxSlope*w)+25:margin
-  const dy=steel?Math.ceil((maxSlope+4*.046)*h)+25:margin
+  const lead=Math.ceil(spare*Math.max(w,h))
+  const dx=lead+(steel?Math.ceil(.59*maxSlope*w)+25:margin)
+  const dy=lead+(steel?Math.ceil((maxSlope+4*.046)*h)+25:margin)
   const x=Math.max(0,Math.floor(left)-dx),y=Math.max(0,Math.floor(bottom)-dy)
   const r=Math.min(w,Math.ceil(right)+dx),t=Math.min(h,Math.ceil(top)+dy)
   target.viewport.set(x,y,r-x,t-y)
