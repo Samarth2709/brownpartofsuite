@@ -57,6 +57,18 @@ To size a new bake first, run `node scripts/bake/index.mjs --high --res=40 --mea
 - [The surface shader](../src/lighting/gloss.js) interpolates between the nearest grid points and viewing angles. The varnish on the maple and sealer on the quartz reflect more light at grazing angles. The surface beneath contributes correspondingly less. Turning at the entry to the common room shows the reflected window moving across the table and the sofa arm.
 - [The camera](../src/camera.js) works in linear HDR until its final display response. It adapts exposure and white balance to position and view direction. Every lamp on the common level is the same warm white, so one white balance serves the whole level in both directions. Daylight takes a share of it only as the long window fills the view. Color balance settles more slowly than brightness to ease the transition between the cool bathroom and warm stairwell. Filtered light scatter softens bright lamps. The phone lens stays fixed across landscape views. The saved shots use the same world, renderer and materials as free movement.
 
+## Keeping it smooth
+
+The walk is meant to stay above 40 frames a second. On an Apple M6 at 2560 × 1440, the whole route in `scripts/walk.py` averages 58 on a 60 Hz display and its slowest second runs at 42.
+
+- [The pace](../src/pace.js) watches the time between frames. When a view takes too long it draws the room into fewer pixels, down to 40% of the width and height on a slow machine, and [the camera](../src/camera.js) enlarges the picture to the same canvas with its edges kept. Full size returns one small step at a time. A busy processor or a browser saving power leaves the picture alone, because fewer pixels would not help. Saved views and still pictures are always drawn in full. `?pace=0` switches it off, and `?inspect&pace` switches it on for a check.
+- [Reach](../src/lighting/reach.js) reads each large lamp's own depth map once behind the loading screen and drops the lamp from the light cells no part of it can see. It errs towards keeping a lamp.
+- A light cell only compares door shadows for beams that a door can touch. [While a door swings](../src/lighting/occluders.js) that is its whole arc. Once it rests, only the beams through the panel count.
+- Shadow filters stop after 13 samples where all of them agree, and continue only inside a soft edge.
+- The soft reflections in windows, screens, steel and lacquer are drawn every second frame while the view moves. Clear mirrors are drawn every frame, at the same share of full size as the room.
+
+`node --test tests/pace.test.mjs tests/shade.test.mjs` checks the pace against simulated machines and the lamp lists against traced rays.
+
 ## People in the room
 
 The visitor and the reader at the table use the same materials and the same lamps, bounce and reflections as the furniture. Both come from `src/people`. Saved views leave the visitor out.

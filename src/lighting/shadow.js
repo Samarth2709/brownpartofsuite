@@ -2,6 +2,7 @@ import * as T from 'three'
 import { areaFunctions, bands, movingGrid, nearSweeps, offsets, virtualSources } from './area.js'
 import { hiddenBox } from './occluders.js'
 import { sunDir } from './scene.js'
+import { farthest, reachable } from './reach.js'
 
 const faces = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]
 const halfWidth = 1.16
@@ -220,8 +221,14 @@ export function shadowCache(renderer, draws, moving, sources, options, planes=[]
     views.forEach((v,i)=>{if(v.group){facesToDraw[i]=63;dirty.add(i)}})
     renderLights(false)
   }
+  // Lamps with a cube of their own can say which places they never light. One
+  // with an axis is a disc across it, one without is a ball.
+  const places = sources.map(l => l.p.toArray())
+  const extent = sources.map(l => l.axis.toArray().map(a => l.r * Math.sqrt(Math.max(0, 1 - a*a))))
+  const sees = reachable({texels:farthest(renderer,savedAtlas,quad.geometry),cols,tile,half:halfWidth})
   return {
     stats, first,
+    reaches: (id, center, half) => id >= large || !!first[id] || sees(id, places[id], extent[id], center, half),
     uniforms: {
       hDisk: {value: disk}, hEmitDisk: {value: offsets.flat()},
       hDepth: {value: atlas.texture}, hSun: {value: sun.texture},
@@ -343,23 +350,27 @@ float pointVisibility(int id, vec3 d, vec3 n, float emitter, mat2 spin, bool doo
   mat2 ellipse = mat2(sx,cxy/sx,0.,sy);
   float limit = .148*inversesqrt(max(.34,max(diag.x,diag.y)));
   float reach = 0., count = 0., total=0., weight=0.;
+  // A place on the receiver's plane, seen through texel p of the cube face, is
+  // plane/slope away. Compare products instead of dividing at every read.
   float plane = dot(m,q);
+  vec2 tilt = m.xy*px;
+  float level = m.z - .5*size*(tilt.x+tilt.y);
+  ivec2 origin = ivec2(tile*hTile.z+.5);
   // Search both sides of the receiver ray across the largest footprint
   // supported by the face overlap. A door reveal is close to the lamp and
   // can cast a penumbra much wider than the apparent source at the wall.
   spin=ellipse*spin;
   float search=clamp(1.85*emitter/max(q.z,.12),1.6*px,limit);
+  mat2 turn=spin*(search/px);
   for (int i=0; i<13; i++) {
-    vec2 samplePx = floor(center + spin * hDisk[i] * (search / px)) + .5;
-    vec2 depths = textureLod(hDepth, (tile + samplePx/hTile.z) / hTile.xy, 0.).rg;
+    vec2 p = floor(center + turn * hDisk[i]);
+    vec2 depths = texelFetch(hDepth,origin+ivec2(p),0).rg;
     float z = doorsOnly ? depths.g : depths.r;
-    vec2 ray = (samplePx - .5*size) * px;
-    float slope = dot(m, vec3(ray,1.));
-    float ref = plane / min(-.0001,slope);
-    if (z > .0 && z < ref - bias && slope < -.0001) {
+    float slope = level + dot(tilt,p+.5);
+    if (z > .0 && slope < -.0001 && (z+bias)*slope > plane) {
       // Evaluate the separation on the sampled receiver plane. On an
       // oblique leaf the centre depth can lie in front of the blocker.
-      float projected = emitter * (1. / z - 1. / ref);
+      float projected = emitter * (1. / z - slope / plane);
       reach = max(reach, projected);
       float t=min(search,projected);
       float w=1.-.888*dot(hDisk[i],hDisk[i]);
@@ -371,21 +382,28 @@ float pointVisibility(int id, vec3 d, vec3 n, float emitter, mat2 spin, bool doo
   if (count == .0) return 1.;
   if (count > 12.5 && reach < .68*search) return .0;
   reach=sqrt(total/weight);
-  float radiusPx = clamp(1.08 * reach / px, 1.36, search / px);
+  turn=spin*clamp(1.08 * reach / px, 1.36, search / px);
   // A broad, rotated low-discrepancy filter is used only for partial
   // coverage. Rotate over a small interval to suppress rings without a
-  // noise field that sparkles when the eye moves.
-  float visible = 0.;
-  for (int i=0; i<41; i++) {
-    vec2 samplePx = floor(center + spin * hDisk[i] * radiusPx) + .5;
-    vec2 depths = textureLod(hDepth, (tile + samplePx/hTile.z) / hTile.xy, 0.).rg;
+  // noise field that sparkles when the eye moves. The first reads span the
+  // whole disc, so where they agree the rest have nothing to add.
+  float hidden = 0.;
+  for (int i=0; i<13; i++) {
+    vec2 p = floor(center + turn * hDisk[i]);
+    vec2 depths = texelFetch(hDepth,origin+ivec2(p),0).rg;
     float z = doorsOnly ? depths.g : depths.r;
-    vec2 ray = (samplePx - .5*size) * px;
-    float slope = dot(m, vec3(ray,1.));
-    float ref = plane / min(-.0001,slope);
-    visible += z <= .0 || z >= ref - bias || slope >= -.0001 ? 1. : .0;
-    if (i==12 && visible == .0 && count > 12.5) return .0;
+    float slope = level + dot(tilt,p+.5);
+    hidden += z > .0 && slope < -.0001 && (z+bias)*slope > plane ? 1. : .0;
   }
-  return visible / 41.;
+  if (hidden == .0) return 1.;
+  if (hidden > 12.5 && count > 12.5) return .0;
+  for (int i=13; i<41; i++) {
+    vec2 p = floor(center + turn * hDisk[i]);
+    vec2 depths = texelFetch(hDepth,origin+ivec2(p),0).rg;
+    float z = doorsOnly ? depths.g : depths.r;
+    float slope = level + dot(tilt,p+.5);
+    hidden += z > .0 && slope < -.0001 && (z+bias)*slope > plane ? 1. : .0;
+  }
+  return 1. - hidden / 41.;
 }
 `
